@@ -283,6 +283,9 @@ func TestForkStackMirrorChain(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, insertedHead, mirror)
 
+		mirrorPull := openPull(main, "stack/pr-1", "main")
+		mirrorPullRef := git.RefNameFromPullIndex(mirrorPull.Index).String()
+
 		// a mirror changed outside the stack, as after it was released, is never overwritten by a later sync
 		outside, err := git.GetFullCommitID(t.Context(), main, "refs/heads/main")
 		require.NoError(t, err)
@@ -317,5 +320,8 @@ func TestForkStackMirrorChain(t *testing.T) {
 		lowerEntry = unittest.AssertExistsAndLoadBean(t, &issues_model.StackEntry{ID: lowerEntry.ID})
 		assert.Equal(t, lowerHead, lowerEntry.MirrorSHA)
 		assert.Empty(t, lowerEntry.MirrorNextSHA)
+		mirrorPullHead, err := git.GetFullCommitID(t.Context(), main, mirrorPullRef)
+		require.NoError(t, err)
+		assert.Equal(t, lowerHead, mirrorPullHead)
 	})
 }

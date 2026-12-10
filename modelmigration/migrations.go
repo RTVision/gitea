@@ -465,6 +465,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(387, "Add runner groups", v29.AddRunnerGroups),
 		newMigration(388, "Move protected tag fields into one json column", v29.MoveTagProtectionConfigToJSON),
 		newMigration(389, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
+		newMigration(390, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
 	}
 	return preparedMigrations
 }
