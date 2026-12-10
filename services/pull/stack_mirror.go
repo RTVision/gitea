@@ -213,7 +213,7 @@ func syncStackMirror(ctx context.Context, pr *issues_model.PullRequest) error {
 	if _, err := db.GetEngine(ctx).ID(entry.ID).Cols("mirror_sha", "mirror_next_sha").Update(entry); err != nil {
 		return err
 	}
-	AddTestPullRequestTask(TestPullRequestOptions{RepoID: repo.ID, Branch: entry.MirrorBranch})
+	AddTestPullRequestTask(TestPullRequestOptions{RepoID: repo.ID, Branch: entry.MirrorBranch, stackMirrorUpdate: true})
 	return nil
 }
 

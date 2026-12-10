@@ -457,10 +457,12 @@ type TestPullRequestOptions struct {
 	RepoID      int64
 	Doer        *user_model.User
 	Branch      string
-	IsSync      bool // true: synchronize the pull requests from the pushed branch; false: only re-check the ones targeting the branch
+	IsSync      bool // synchronize pull requests from a pushed branch
 	IsForcePush bool
 	OldCommitID string
 	NewCommitID string
+
+	stackMirrorUpdate bool // refresh head refs after a hookless mirror write
 }
 
 // AddTestPullRequestTask adds new test tasks by given head/base repository and head/base branch,
@@ -477,7 +479,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 		}
 		// left to the sync task of the push: a conflict check without the sync could make them mergeable too early
 		var headBranchPRs issues_model.PullRequestList
-		if opts.IsSync {
+		if opts.IsSync || opts.stackMirrorUpdate {
 			// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
 			headBranchPRs, err = issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
 			if err != nil {
