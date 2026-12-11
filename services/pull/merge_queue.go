@@ -390,8 +390,9 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry, reb
 	}
 	baseRef := git.BranchPrefix + baseBranch
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		Branch:         source + ":" + baseRef, // git resolves a bare SHA to a same-named branch first, the lease rejects a base rewound since the build
-		ForceWithLease: baseRef + ":" + lease,
+		FromCommit:     source,
+		ToRefName:      baseRef,
+		ForceWithLease: baseRef + ":" + lease, // rejects a base rewound since the build
 		ExtraRefspecs:  extra,
 		Atomic:         len(extra) > 0,
 		Env:            repo_module.FullPushingEnvironment(last.Enqueuer, last.Enqueuer, repo, repo.Name, last.PullID, last.PullRequest.Index),

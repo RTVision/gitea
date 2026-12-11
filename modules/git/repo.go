@@ -226,9 +226,10 @@ func Clone(ctx context.Context, from, to string, opts CloneRepoOptions) error {
 // PushOptions options when push to remote
 type PushOptions struct {
 	Remote         string
-	Branch         string
-	ExtraRefspecs  []string // pushed along with Branch
-	Atomic         bool     // all refs or none
+	FromCommit     string // a commit ID or a full ref name, pushed to ToRefName
+	ToRefName      string
+	ExtraRefspecs  []string
+	Atomic         bool // all refs or none
 	Force          bool
 	ForceWithLease string
 	Mirror         bool
@@ -255,8 +256,9 @@ func Push(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
 		}
 	}
 	remoteBranchArgs := []string{opts.Remote}
-	if len(opts.Branch) > 0 {
-		remoteBranchArgs = append(remoteBranchArgs, opts.Branch)
+	if opts.FromCommit != "" {
+		// git matches a bare commit ID against ref names first, so a same-named branch or tag would be pushed instead
+		remoteBranchArgs = append(remoteBranchArgs, opts.FromCommit+"^{commit}:"+opts.ToRefName)
 	}
 	remoteBranchArgs = append(remoteBranchArgs, opts.ExtraRefspecs...)
 	cmd.AddDashesAndList(remoteBranchArgs...)
