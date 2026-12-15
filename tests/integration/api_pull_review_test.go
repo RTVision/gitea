@@ -240,6 +240,8 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	assert.True(t, review.Dismissed)
 	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, review.ID), &api.EditPullReviewOption{Body: "not allowed"}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusForbidden)
+	resp = MakeRequest(t, NewRequest(t, http.MethodGet, "/user2.rss"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "dismissed review from")
 
 	// test dismiss review
 	req = NewRequest(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d/undismissals", repo.OwnerName, repo.Name, pullIssue.Index, review.ID)).
