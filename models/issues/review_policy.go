@@ -5,34 +5,32 @@ package issues
 
 import git_model "gitea.dev/models/git"
 
+// IsApprovalCandidate checks the stored review before checking current reviewer access.
+func (r *Review) IsApprovalCandidate(pb *git_model.ProtectedBranch) bool {
+	return r != nil && r.Type == ReviewTypeApprove && r.Official && !r.Dismissed && !(pb.IgnoreStaleApprovals && r.Stale)
+}
+
 // GetGrantedApprovalsCountFromReviews applies the same approval predicates as
 // GetGrantedApprovalsCount to reviews already loaded by the caller.
-func GetGrantedApprovalsCountFromReviews(protectBranch *git_model.ProtectedBranch, reviews ReviewList) int64 {
+func GetGrantedApprovalsCountFromReviews(protectBranch *git_model.ProtectedBranch, reviews ReviewList, eligible map[int64]bool) int64 {
 	if protectBranch == nil {
 		return 0
 	}
 
 	var approvals int64
 	for _, review := range reviews {
-		if review == nil {
-			continue
+		if review.IsApprovalCandidate(protectBranch) && (review.OriginalAuthorID != 0 || eligible[review.ReviewerID]) {
+			approvals++
 		}
-		if review.Type != ReviewTypeApprove || !review.Official || review.Dismissed {
-			continue
-		}
-		if protectBranch.IgnoreStaleApprovals && review.Stale {
-			continue
-		}
-		approvals++
 	}
 	return approvals
 }
 
 // HasEnoughApprovalsFromReviews applies the same approval gate as
 // HasEnoughApprovals to reviews already loaded by the caller.
-func HasEnoughApprovalsFromReviews(protectBranch *git_model.ProtectedBranch, reviews ReviewList) bool {
+func HasEnoughApprovalsFromReviews(protectBranch *git_model.ProtectedBranch, reviews ReviewList, eligible map[int64]bool) bool {
 	return protectBranch != nil && (protectBranch.RequiredApprovals == 0 ||
-		GetGrantedApprovalsCountFromReviews(protectBranch, reviews) >= protectBranch.RequiredApprovals)
+		GetGrantedApprovalsCountFromReviews(protectBranch, reviews, eligible) >= protectBranch.RequiredApprovals)
 }
 
 // MergeBlockedByRejectedReviewFromReviews applies the same rejection gate as

@@ -10,12 +10,14 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetReviewByID(t *testing.T) {
@@ -106,17 +108,18 @@ func TestReviewPolicyPredicates(t *testing.T) {
 		},
 	}
 	reviews := issues_model.ReviewList{
-		{ID: 1, Type: issues_model.ReviewTypeApprove, Official: true},
-		{ID: 2, Type: issues_model.ReviewTypeApprove, Official: true, Stale: true},
-		{ID: 3, Type: issues_model.ReviewTypeApprove, Official: false},
-		{ID: 4, Type: issues_model.ReviewTypeApprove, Official: true, Dismissed: true},
+		{ID: 1, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: true},
+		{ID: 2, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: true, Stale: true},
+		{ID: 3, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: false},
+		{ID: 4, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: true, Dismissed: true},
 		{ID: 5, Type: issues_model.ReviewTypeReject, Official: true, Dismissed: true},
 		{ID: 6, Type: issues_model.ReviewTypeReject, Official: false},
 		{ID: 7, Type: issues_model.ReviewTypeRequest, Official: true, ReviewerTeamID: 11},
 	}
 
-	assert.Equal(t, int64(1), issues_model.GetGrantedApprovalsCountFromReviews(protectBranch, reviews))
-	assert.False(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews))
+	eligible := map[int64]bool{4: true}
+	assert.Equal(t, int64(1), issues_model.GetGrantedApprovalsCountFromReviews(protectBranch, reviews, eligible))
+	assert.False(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews, eligible))
 	assert.False(t, issues_model.MergeBlockedByRejectedReviewFromReviews(protectBranch, reviews))
 	assert.True(t, issues_model.MergeBlockedByOfficialReviewRequestsFromReviews(protectBranch, reviews))
 
@@ -126,7 +129,7 @@ func TestReviewPolicyPredicates(t *testing.T) {
 	protectBranch.RequiredApprovals = 0
 	protectBranch.BlockOnRejectedReviews = false
 	protectBranch.BlockOnOfficialReviewRequests = false
-	assert.True(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews))
+	assert.True(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews, eligible))
 	assert.False(t, issues_model.MergeBlockedByRejectedReviewFromReviews(protectBranch, reviews))
 	assert.False(t, issues_model.MergeBlockedByOfficialReviewRequestsFromReviews(protectBranch, reviews))
 }
@@ -427,6 +430,15 @@ func TestAddReviewRequest(t *testing.T) {
 	assert.NotNil(t, comment)
 	assert.NotNil(t, comment.CommentMetaData)
 	assert.Equal(t, issues_model.SpecialDoerNameCodeOwners, comment.CommentMetaData.SpecialDoerName)
+
+	issue3 := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8})
+	require.NoError(t, issue3.LoadRepo(t.Context()))
+	reviewer3 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
+	rejection, _, err := issues_model.SubmitReview(t.Context(), reviewer3, issue3, issues_model.ReviewTypeReject, "no", "", false, nil)
+	require.NoError(t, err)
+	_, err = issues_model.AddReviewRequest(t.Context(), issue3, reviewer3, reviewer3, false)
+	require.NoError(t, err)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: rejection.ID}).Official)
 }
 
 func TestRecalculateReviewsOfficial(t *testing.T) {
@@ -436,6 +448,8 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	// official while the PR targeted an unprotected branch.
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
 	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	collaboration := &repo_model.Collaboration{RepoID: issue.RepoID, UserID: reviewer.ID, Mode: perm.AccessModeRead}
+	require.NoError(t, db.Insert(t.Context(), collaboration))
 	review, err := issues_model.CreateReview(t.Context(), issues_model.CreateReviewOptions{
 		Type:     issues_model.ReviewTypeApprove,
 		Issue:    issue,
@@ -473,9 +487,15 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
 	assert.True(t, review.Official)
 
+	assert.NoError(t, issue.LoadPullRequest(t.Context()))
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
+	_, err = db.GetEngine(t.Context()).ID(collaboration.ID).Delete(&repo_model.Collaboration{})
+	assert.NoError(t, err)
+	assert.EqualValues(t, 0, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
+	require.NoError(t, db.Insert(t.Context(), collaboration))
+
 	stack := &issues_model.PullRequestStack{RepoID: issue.RepoID + 1, TrunkBranch: "release", State: issues_model.StackStateOpen, Revision: 1}
 	assert.NoError(t, db.Insert(t.Context(), stack))
-	assert.NoError(t, issue.LoadPullRequest(t.Context()))
 	assert.NoError(t, db.Insert(t.Context(), &issues_model.StackBranchClaim{
 		StackID: stack.ID, PullRequestID: issue.PullRequest.ID,
 		BranchKey: issues_model.StackBranchKey(issue.RepoID, issue.PullRequest.HeadBranch),
