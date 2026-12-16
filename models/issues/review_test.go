@@ -108,17 +108,18 @@ func TestReviewPolicyPredicates(t *testing.T) {
 		},
 	}
 	reviews := issues_model.ReviewList{
-		{ID: 1, Type: issues_model.ReviewTypeApprove, Official: true},
-		{ID: 2, Type: issues_model.ReviewTypeApprove, Official: true, Stale: true},
-		{ID: 3, Type: issues_model.ReviewTypeApprove, Official: false},
-		{ID: 4, Type: issues_model.ReviewTypeApprove, Official: true, Dismissed: true},
+		{ID: 1, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: true},
+		{ID: 2, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: true, Stale: true},
+		{ID: 3, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: false},
+		{ID: 4, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Official: true, Dismissed: true},
 		{ID: 5, Type: issues_model.ReviewTypeReject, Official: true, Dismissed: true},
 		{ID: 6, Type: issues_model.ReviewTypeReject, Official: false},
 		{ID: 7, Type: issues_model.ReviewTypeRequest, Official: true, ReviewerTeamID: 11},
 	}
 
-	assert.Equal(t, int64(1), issues_model.GetGrantedApprovalsCountFromReviews(protectBranch, reviews))
-	assert.False(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews))
+	eligible := map[int64]bool{4: true}
+	assert.Equal(t, int64(1), issues_model.GetGrantedApprovalsCountFromReviews(protectBranch, reviews, eligible))
+	assert.False(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews, eligible))
 	assert.False(t, issues_model.MergeBlockedByRejectedReviewFromReviews(protectBranch, reviews))
 	assert.True(t, issues_model.MergeBlockedByOfficialReviewRequestsFromReviews(protectBranch, reviews))
 
@@ -128,7 +129,7 @@ func TestReviewPolicyPredicates(t *testing.T) {
 	protectBranch.RequiredApprovals = 0
 	protectBranch.BlockOnRejectedReviews = false
 	protectBranch.BlockOnOfficialReviewRequests = false
-	assert.True(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews))
+	assert.True(t, issues_model.HasEnoughApprovalsFromReviews(protectBranch, reviews, eligible))
 	assert.False(t, issues_model.MergeBlockedByRejectedReviewFromReviews(protectBranch, reviews))
 	assert.False(t, issues_model.MergeBlockedByOfficialReviewRequestsFromReviews(protectBranch, reviews))
 }

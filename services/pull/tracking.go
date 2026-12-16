@@ -10,7 +10,9 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/container"
 	api "gitea.dev/modules/structs"
 	issue_service "gitea.dev/services/issue"
 )
@@ -65,6 +67,19 @@ func GetPullRequestTrackingSummaries(ctx context.Context, prs issues_model.PullR
 		rulesByRepo[repoID] = rules
 	}
 
+	rulesByIssue := make(map[int64]*git_model.ProtectedBranch, len(prs))
+	for _, pr := range prs {
+		target := policyTargets[pr.ID]
+		pb := rulesByRepo[target.RepoID].GetFirstMatched(target.Branch)
+		if !IsBackMerge(pb, pr) {
+			rulesByIssue[pr.IssueID] = pb
+		}
+	}
+	eligible, err := loadTrackingApprovers(ctx, rulesByIssue, reviewsByIssue)
+	if err != nil {
+		return nil, err
+	}
+
 	statusesByRepo, err := loadTrackingStatuses(ctx, prs, headCommitIDs, policyTargets)
 	if err != nil {
 		return nil, err
@@ -73,8 +88,8 @@ func GetPullRequestTrackingSummaries(ctx context.Context, prs issues_model.PullR
 	for _, pr := range prs {
 		var summary RequestTrackingSummary
 		target := policyTargets[pr.ID]
-		pb := rulesByRepo[target.RepoID].GetFirstMatched(target.Branch)
-		if decision := pullRequestReviewDecision(ctx, pb, pr, reviewsByIssue[pr.IssueID]); decision != nil {
+		pb := rulesByIssue[pr.IssueID]
+		if decision := pullRequestReviewDecision(ctx, pb, pr, reviewsByIssue[pr.IssueID], eligible[pb]); decision != nil {
 			summary.ReviewDecision = decision
 		}
 
@@ -113,6 +128,43 @@ func loadTrackingReviews(ctx context.Context, issueIDs []int64) (map[int64]issue
 	return reviewsByIssue, nil
 }
 
+// Check each reviewer once per matched rule across the entire response.
+func loadTrackingApprovers(ctx context.Context, rules map[int64]*git_model.ProtectedBranch, reviews map[int64]issues_model.ReviewList) (map[*git_model.ProtectedBranch]map[int64]bool, error) {
+	eligible := make(map[*git_model.ProtectedBranch]map[int64]bool)
+	ids := make(container.Set[int64])
+	for issueID, pb := range rules {
+		if pb == nil || pb.RequiredApprovals == 0 {
+			continue
+		}
+		for _, review := range reviews[issueID] {
+			if !review.IsApprovalCandidate(pb) || review.OriginalAuthorID != 0 {
+				continue
+			}
+			if eligible[pb] == nil {
+				eligible[pb] = make(map[int64]bool)
+			}
+			eligible[pb][review.ReviewerID] = false
+			ids.Add(review.ReviewerID)
+		}
+	}
+	users, err := user_model.GetUsersMapByIDs(ctx, ids.Values())
+	if err != nil {
+		return nil, err
+	}
+	for pb, reviewers := range eligible {
+		for id := range reviewers {
+			if user := users[id]; user != nil {
+				official, err := git_model.IsUserOfficialReviewer(ctx, pb, user)
+				if err != nil {
+					return nil, err
+				}
+				reviewers[id] = official
+			}
+		}
+	}
+	return eligible, nil
+}
+
 func loadTrackingStatuses(ctx context.Context, prs issues_model.PullRequestList, headCommitIDs map[int64]string, policyTargets map[int64]issues_model.PullRequestPolicyTarget) (map[int64]map[string][]*git_model.CommitStatus, error) {
 	commitIDsByRepo := make(map[int64][]string)
 	seenByRepo := make(map[int64]map[string]struct{})
@@ -146,7 +198,7 @@ func loadTrackingStatuses(ctx context.Context, prs issues_model.PullRequestList,
 	return statusesByRepo, nil
 }
 
-func pullRequestReviewDecision(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, reviews issues_model.ReviewList) *api.PullRequestReviewDecision {
+func pullRequestReviewDecision(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, reviews issues_model.ReviewList, eligible map[int64]bool) *api.PullRequestReviewDecision {
 	if pb == nil || !pullRequestReviewPolicyEnabled(pb) || IsBackMerge(pb, pr) {
 		return nil
 	}
@@ -154,7 +206,7 @@ func pullRequestReviewDecision(ctx context.Context, pb *git_model.ProtectedBranc
 	decision := api.PullRequestReviewApproved
 	if issues_model.MergeBlockedByRejectedReviewFromReviews(pb, reviews) {
 		decision = api.PullRequestReviewChangesRequested
-	} else if !issues_model.HasEnoughApprovalsFromReviews(pb, reviews) ||
+	} else if !issues_model.HasEnoughApprovalsFromReviews(pb, reviews, eligible) ||
 		issues_model.MergeBlockedByOfficialReviewRequestsFromReviews(pb, reviews) ||
 		(pb.BlockOnCodeownerReviews && !issue_service.HasAllRequiredCodeownerReviewsWithReviews(ctx, pb, pr, reviews)) {
 		decision = api.PullRequestReviewRequired

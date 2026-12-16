@@ -24,7 +24,7 @@ import (
 func TestPullRequestReviewDecision(t *testing.T) {
 	pr := &issues_model.PullRequest{}
 
-	assert.Nil(t, pullRequestReviewDecision(t.Context(), &git_model.ProtectedBranch{}, pr, nil))
+	assert.Nil(t, pullRequestReviewDecision(t.Context(), &git_model.ProtectedBranch{}, pr, nil, nil))
 
 	protectBranch := &git_model.ProtectedBranch{
 		ProtectedBranchConfig: git_model.ProtectedBranchConfig{
@@ -33,18 +33,18 @@ func TestPullRequestReviewDecision(t *testing.T) {
 		},
 	}
 	decision := pullRequestReviewDecision(t.Context(), protectBranch, pr, issues_model.ReviewList{
-		{Type: issues_model.ReviewTypeApprove, Official: true},
+		{Type: issues_model.ReviewTypeApprove, Official: true, OriginalAuthorID: 52},
 		{Type: issues_model.ReviewTypeReject, Official: true},
-	})
+	}, nil)
 	assert.Equal(t, api.PullRequestReviewChangesRequested, *decision)
 
 	decision = pullRequestReviewDecision(t.Context(), protectBranch, pr, issues_model.ReviewList{
-		{Type: issues_model.ReviewTypeApprove, Official: true},
-	})
+		{Type: issues_model.ReviewTypeApprove, Official: true, OriginalAuthorID: 52},
+	}, nil)
 	assert.Equal(t, api.PullRequestReviewApproved, *decision)
 
 	protectBranch.BlockOnRejectedReviews = false
-	decision = pullRequestReviewDecision(t.Context(), protectBranch, pr, nil)
+	decision = pullRequestReviewDecision(t.Context(), protectBranch, pr, nil, nil)
 	assert.Equal(t, api.PullRequestReviewRequired, *decision)
 }
 
@@ -116,6 +116,19 @@ func TestTrackingStackPolicyAndSupersededReviews(t *testing.T) {
 		assert.Equal(t, want, *summaries[pr.ID].ReviewDecision)
 		assert.Equal(t, reviewType == issues_model.ReviewTypeReject, issues_model.MergeBlockedByRejectedReview(ctx, pb, pr))
 		assert.Equal(t, reviewType == issues_model.ReviewTypeApprove, issues_model.HasEnoughApprovals(ctx, pb, pr))
+		if reviewType == issues_model.ReviewTypeApprove {
+			pb.EnableApprovalsWhitelist = true
+			pb.ApprovalsWhitelistUserIDs = []int64{5}
+			_, err = db.GetEngine(ctx).ID(pb.ID).Cols("config").Update(pb)
+			require.NoError(t, err)
+			summaries, err = GetPullRequestTrackingSummaries(ctx, prs, nil)
+			require.NoError(t, err)
+			assert.False(t, issues_model.HasEnoughApprovals(ctx, pb, pr))
+			assert.Equal(t, api.PullRequestReviewRequired, *summaries[pr.ID].ReviewDecision)
+			pb.EnableApprovalsWhitelist = false
+			_, err = db.GetEngine(ctx).ID(pb.ID).Cols("config").Update(pb)
+			require.NoError(t, err)
+		}
 	}
 	_, err = db.GetEngine(ctx).ID(stack.ID).Cols("repo_id", "trunk_branch").Update(&issues_model.PullRequestStack{RepoID: 4, TrunkBranch: "master"})
 	require.NoError(t, err)
