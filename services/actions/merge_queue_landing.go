@@ -12,6 +12,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	actions_module "gitea.dev/modules/actions"
+	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
@@ -48,7 +49,8 @@ func DispatchMergeQueueLanding(ctx context.Context, doer *user_model.User, repo 
 	if err != nil {
 		return 0, fmt.Errorf("DispatchMergeQueueLanding: %v", err)
 	}
-	workflows, _, _, _, err := actions_module.DetectWorkflows(ctx, gitRepo, baseCommit, webhook_module.HookEventMergeGroup, payload, false)
+	accept := func(entryName string, _ *jobparser.Event) bool { return entryName == workflowName }
+	workflows, _, _, _, err := actions_module.DetectWorkflows(ctx, gitRepo, baseCommit, webhook_module.HookEventMergeGroup, payload, false, accept, actions_module.NewPathFilter())
 	if err != nil {
 		return 0, fmt.Errorf("DispatchMergeQueueLanding: %v", err)
 	}

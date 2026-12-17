@@ -30,7 +30,6 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/mergequeue"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
@@ -94,7 +93,7 @@ func TestNativeStackOrderedLanding(t *testing.T) {
 					}
 					require.NoError(t, db.Insert(t.Context(), rule))
 					_, err := pull_service.StartStackOperation(t.Context(), actor, pull_service.StackOperationOptions{StackID: stack.ID, ExpectedRevision: stack.Revision, Kind: "land", MergeStyle: style})
-					require.ErrorContains(t, err, util.Iif(git.DefaultFeatures().SupportGitMergeTree, "cannot land stacks", "requires Git 2.40"))
+					require.ErrorContains(t, err, "cannot land stacks")
 					operations, err := issues_model.GetStackOperations(t.Context(), stack.ID)
 					require.NoError(t, err)
 					assert.Empty(t, operations)
@@ -198,9 +197,6 @@ func TestNativeStackOrderedLanding(t *testing.T) {
 }
 
 func TestNativeStackLandingThroughMergeQueue(t *testing.T) {
-	if !git.DefaultFeatures().SupportGitMergeTree {
-		t.Skip("landing a stack through the merge queue requires Git 2.40")
-	}
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		defer test.MockVariableValue(&setting.Repository.PullRequest.EnableStacks, true)()
 		ctx := t.Context()

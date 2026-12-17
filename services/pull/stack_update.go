@@ -183,7 +183,7 @@ func buildStackUpdate(ctx context.Context, op *issues_model.StackOperation, laye
 				return err
 			}
 		}
-		if !contained && below != nil && git.DefaultFeatures().SupportGitMergeTree {
+		if !contained && below != nil {
 			// the merge queue landed the layer below together with other content, so its landed commit is
 			// not the layer's head; merging from that head keeps this layer's changes to it
 			if head, err = mergeStackLayerFrom(ctx, tmp.tmpRepo, tmp.env, tmp.signKey, head, parent, below.HeadSHA, parentBranch, pr.HeadBranch, layer.Position); err != nil {

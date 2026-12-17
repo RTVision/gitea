@@ -846,3 +846,12 @@ func TestProcessQueueLandingWorkflowFails(t *testing.T) {
 	comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypeComment, PosterID: user_model.ActionsUserID})
 	assert.Contains(t, comment.Content, "without a landing commit")
 }
+
+func TestDequeueByActionsUser(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	pr.Issue.PosterID = user_model.ActionsUserID // opened by another job
+	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: 2}))
+	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
+}

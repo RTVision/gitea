@@ -237,6 +237,7 @@ func GetPullRequest(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	apiPr.MergeableState = pull_service.MergeableState(ctx, pr)
 	ctx.JSON(http.StatusOK, pullRequestResponse(ctx, apiPr))
 }
 
@@ -340,6 +341,7 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	apiPr.MergeableState = pull_service.MergeableState(ctx, pr)
 	ctx.JSON(http.StatusOK, pullRequestResponse(ctx, apiPr))
 }
 
@@ -649,7 +651,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}

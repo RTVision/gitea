@@ -52,9 +52,6 @@ func StackQueueLandingStyle(ctx context.Context, stack *issues_model.PullRequest
 }
 
 func checkStackQueueStyle(rule *git_model.ProtectedBranch, style repo_model.MergeStyle) error {
-	if !git.DefaultFeatures().SupportGitMergeTree {
-		return util.ErrorWrap(util.ErrUnprocessableContent, "landing a stack through the merge queue requires Git 2.40 or later")
-	}
 	method := rule.MergeQueue.MergeMethod
 	if method != repo_model.MergeStyleMerge && method != repo_model.MergeStyleSquash {
 		return util.ErrorWrap(util.ErrUnprocessableContent, "the trunk's merge queue merges with %q, which cannot land stacks", method)
