@@ -5,6 +5,7 @@ package repo
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/context"
 	"gitea.dev/services/mergequeue"
 	pull_service "gitea.dev/services/pull"
@@ -87,12 +89,20 @@ func MergeQueue(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	landing, err := pull_model.GetMergeQueueLanding(ctx, repo.ID, branch)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	overdue := landing != nil && landing.Committed() && landing.RunID != 0 && landing.DeadlineUnix < timeutil.TimeStampNow()
 	entries := make([]struct {
 		*mergequeue.QueueEntry
-		CanRemove  bool
-		Status     *git_model.CommitStatus
-		Statuses   []*git_model.CommitStatus
-		WaitingFor []string
+		CanRemove      bool
+		Status         *git_model.CommitStatus
+		Statuses       []*git_model.CommitStatus
+		WaitingFor     []string
+		OverdueSince   timeutil.TimeStamp
+		LandingRunLink string
 	}, len(queue))
 	issues := make(issues_model.IssueList, len(queue))
 	for i, entry := range queue {
@@ -117,6 +127,9 @@ func MergeQueue(ctx *context.Context) {
 		view := &entries[i]
 		view.QueueEntry = entry
 		view.CanRemove = canMerge || ctx.Doer != nil && (ctx.Doer.ID == entry.EnqueuerID || entry.PullRequest.Issue.IsPoster(ctx.Doer.ID))
+		if overdue && landing.Contains(entry.ID) {
+			view.OverdueSince, view.LandingRunLink = landing.DeadlineUnix, fmt.Sprintf("%s/actions/runs/%d", repo.Link(), landing.RunID)
+		}
 		if !entry.IsBuilt() {
 			continue
 		}

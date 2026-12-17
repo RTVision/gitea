@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -122,6 +123,10 @@ func PreReceive(ctx context.Context, opts *PreReceiveOptions) error {
 
 func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) error {
 	branchName := refFullName.BranchName()
+
+	if landing, err := checkRequiredLanding(ctx, branchName, oldCommitID, newCommitID); err != nil || landing {
+		return err
+	}
 
 	if err := ctx.checkCanWriteRef(refFullName); err != nil {
 		return err
@@ -444,6 +449,9 @@ func isMergeQueueLandingTag(ctx *preReceiveContext, tagName, newObjectID string)
 		!landing.Lands(entry.ID, landing.TargetBaseSHA, landing.LandingSHA) || pr.MergedCommitID != landing.CandidateSHA {
 		return false, err
 	}
+	if landing.Committed() { // its workflow may have applied it, as the queue validated it
+		return stagedLandingTag(ctx, landing, tagName, newObjectID)
+	}
 	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, ctx.Repo.ID, entry.BaseBranch)
 	if err != nil || rule == nil || !rule.RequireMergeQueue || !landingWorkflowCurrent(rule, landing) {
 		return false, err
@@ -451,11 +459,53 @@ func isMergeQueueLandingTag(ctx *preReceiveContext, tagName, newObjectID string)
 	if globs, err := rule.MergeQueue.LandingTagGlobs(); err != nil || !matchesAllGlobs(globs, []string{tagName}) {
 		return false, err
 	}
+	return stagedLandingTag(ctx, landing, tagName, newObjectID)
+}
+
+func stagedLandingTag(ctx *preReceiveContext, landing *pull_model.MergeQueueLanding, tagName, newObjectID string) (bool, error) {
 	staged, err := git.GetFullCommitID(ctx, ctx.Repo, landing.RefPrefix()+"tags/"+tagName)
 	if err != nil {
 		return false, err
 	}
 	return staged == newObjectID, nil
+}
+
+// checkRequiredLanding rejects every push to a branch with a committed landing but the queue's own, bypass users and
+// administrators included, as the landing's workflow may have applied its group and the branch must end up as applied.
+// It reports whether the push is the queue's, which the changing rule must not refuse.
+func checkRequiredLanding(ctx *preReceiveContext, branchName, oldCommitID, newCommitID string) (bool, error) {
+	if ctx.IsWiki {
+		return false, nil
+	}
+	landing, err := pull_model.GetMergeQueueLanding(ctx, ctx.Repo.ID, branchName)
+	if err != nil {
+		return false, fmt.Errorf("Unable to get merge queue landing of branch %s: %v", branchName, err)
+	} else if landing == nil || !landing.Committed() {
+		return false, nil
+	}
+	if ctx.PullRequestID != 0 && (landing.Outcome == pull_model.MergeQueueLandingSkip || landing.Outcome == pull_model.MergeQueueLandingCommit) {
+		entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, ctx.PullRequestID)
+		if err != nil {
+			return false, fmt.Errorf("Unable to get merge queue entry of pull request %d: %v", ctx.PullRequestID, err)
+		}
+		if entry != nil && landing.Lands(entry.ID, oldCommitID, newCommitID) {
+			pr, err := issues_model.GetPullRequestByID(ctx, ctx.PullRequestID)
+			if err != nil {
+				return false, fmt.Errorf("Unable to get PullRequest %d Error: %v", ctx.PullRequestID, err)
+			} else if pr.MergedCommitID == landing.CandidateSHA { // the queue records the intent once it approved the landing
+				return true, nil
+			}
+		}
+	}
+	var index int64
+	if last, exist, err := db.GetByID[pull_model.MergeQueueEntry](ctx, landing.EntryIDs[len(landing.EntryIDs)-1]); err != nil {
+		return false, fmt.Errorf("Unable to get merge queue entry of landing %d: %v", landing.ID, err)
+	} else if exist {
+		if pr, err := issues_model.GetPullRequestByID(ctx, last.PullID); err == nil {
+			index = pr.Index
+		}
+	}
+	return false, util.NewPermissionDeniedErrorf("Branch %s is locked while the merge queue lands #%d", branchName, index)
 }
 
 // landingWorkflowCurrent reports whether the rule still asks the workflow that decided the landing.

@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	notify_service "gitea.dev/services/notify"
@@ -15,6 +16,9 @@ import (
 
 // CloseIssue close an issue.
 func CloseIssue(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, commitID string) error {
+	if err := checkPullNotLanding(ctx, issue); err != nil {
+		return err
+	}
 	var comment *issues_model.Comment
 	var stopwatchFinished bool
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
@@ -56,4 +60,14 @@ func ReopenIssue(ctx context.Context, issue *issues_model.Issue, doer *user_mode
 	notify_service.IssueChangeStatus(ctx, doer, commitID, issue, comment, false)
 
 	return nil
+}
+
+// checkPullNotLanding refuses closing or deleting a pull request whose required landing may have applied it, as the
+// queue must still merge it. It skips the queue's lock, so a landing dispatched at the same moment can still lose its
+// pull request; reopening it lets the landing finish.
+func checkPullNotLanding(ctx context.Context, issue *issues_model.Issue) error {
+	if err := issue.LoadPullRequest(ctx); err != nil || issue.PullRequest == nil {
+		return err
+	}
+	return pull_model.CheckPullNotLanding(ctx, issue.PullRequest.ID)
 }

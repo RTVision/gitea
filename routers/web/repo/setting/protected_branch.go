@@ -336,6 +336,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 		LandingWorkflow:              strings.TrimSpace(f.MergeQueueLandingWorkflow),
 		LandingTagPatterns:           f.MergeQueueLandingTagPatterns,
 		LandingTimeoutMinutes:        f.MergeQueueLandingTimeoutMinutes,
+		LandingRequired:              f.MergeQueueLandingRequired,
 		BackMergeBranchPatterns:      f.MergeQueueBackMergeBranchPatterns,
 	}, ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()); err != nil {
 		errKey := "repo.settings.merge_queue.invalid_settings"

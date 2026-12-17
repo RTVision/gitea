@@ -256,6 +256,11 @@ func cancelStackQueue(ctx context.Context, op *issues_model.StackOperation, doer
 		return err
 	}
 	cancelQueued := func(ctx context.Context) error {
+		if entry != nil {
+			if err := pull_model.CheckEntryNotLanding(ctx, entry); err != nil { // a cancellation reconciles the layers as unmerged
+				return err
+			}
+		}
 		if err := adoptStackQueueIntents(ctx, op); err != nil {
 			return err
 		}

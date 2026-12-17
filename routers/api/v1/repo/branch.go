@@ -1328,6 +1328,7 @@ func applyMergeQueueOption(ctx *context.APIContext, pb *git_model.ProtectedBranc
 		cfg.LandingWorkflow = optional.FromPtr(opt.LandingWorkflow).ValueOrDefault(cfg.LandingWorkflow)
 		cfg.LandingTagPatterns = optional.FromPtr(opt.LandingTagPatterns).ValueOrDefault(cfg.LandingTagPatterns)
 		cfg.LandingTimeoutMinutes = optional.FromPtr(opt.LandingTimeoutMinutes).ValueOrDefault(cfg.LandingTimeoutMinutes)
+		cfg.LandingRequired = optional.FromPtr(opt.LandingRequired).ValueOrDefault(cfg.LandingRequired)
 		cfg.BackMergeBranchPatterns = optional.FromPtr(opt.BackMergeBranchPatterns).ValueOrDefault(cfg.BackMergeBranchPatterns)
 	}
 	return pb.SetMergeQueue(optional.FromPtr(require).ValueOrDefault(pb.RequireMergeQueue), cfg, ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig())

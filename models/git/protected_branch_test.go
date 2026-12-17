@@ -485,3 +485,14 @@ func TestMergeQueueTestNeutralFileGlobs(t *testing.T) {
 		assert.Error(t, err, patterns)
 	}
 }
+
+func TestSetMergeQueueLandingRequired(t *testing.T) {
+	prConfig := &repo_model.PullRequestsConfig{AllowMerge: true}
+	cfg := DefaultMergeQueueConfig()
+	cfg.LandingRequired = true
+	pb := &ProtectedBranch{}
+	assert.ErrorContains(t, pb.SetMergeQueue(true, cfg, prConfig), "a required landing needs a landing workflow")
+	cfg.LandingWorkflow, cfg.TestNeutralFilePatterns = "apply.yml", "discovery.md"
+	require.NoError(t, pb.SetMergeQueue(true, cfg, prConfig))
+	assert.True(t, pb.MergeQueue.LandingRequired)
+}

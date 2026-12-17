@@ -171,6 +171,9 @@ func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model
 	if err := issue.LoadPullRequest(ctx); err != nil {
 		return err
 	}
+	if err := checkPullNotLanding(ctx, issue); err != nil {
+		return err
+	}
 
 	if issue.IsPull && issue.PullRequest != nil {
 		// dissolving its stacks hands their mirror branches over, so no mirror sync may still be writing them

@@ -6,6 +6,7 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -418,8 +419,8 @@ func handleCloseCrossReferences(ctx context.Context, pr *issues_model.PullReques
 		}
 		if ref.RefAction == references.XRefActionCloses && !ref.Issue.IsClosed {
 			if err = issue_service.CloseIssue(ctx, ref.Issue, doer, pr.MergedCommitID); err != nil {
-				// Allow ErrDependenciesLeft
-				if !issues_model.IsErrDependenciesLeft(err) {
+				// Allow ErrDependenciesLeft, and a pull request the merge queue must still land
+				if !issues_model.IsErrDependenciesLeft(err) && !errors.Is(err, pull_model.ErrPullLanding) {
 					return err
 				}
 			}

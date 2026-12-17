@@ -3313,6 +3313,11 @@
             ],
             "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group"
           },
+          "landing_required": {
+            "description": "Whether the landing workflow must succeed: a failed landing removes its pull requests instead of landing them,\nand the queue never cancels its run",
+            "type": "boolean",
+            "x-go-name": "LandingRequired"
+          },
           "landing_tag_patterns": {
             "description": "Semicolon separated globs of tag names a landing may create",
             "type": "string",
@@ -3397,6 +3402,11 @@
               }
             ],
             "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group"
+          },
+          "landing_required": {
+            "description": "Whether the landing workflow must succeed: a failed landing removes its pull requests instead of landing them,\nand the queue never cancels its run",
+            "type": "boolean",
+            "x-go-name": "LandingRequired"
           },
           "landing_tag_patterns": {
             "description": "Semicolon separated globs of tag names a landing may create",

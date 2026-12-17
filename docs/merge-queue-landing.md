@@ -57,6 +57,26 @@ workflow timeout**, or its commit or tags are rejected, the queue asks again. Af
 group lands without a landing commit, and each landed pull request gets a comment
 explaining why.
 
+## Required landing
+
+Select **Require the landing workflow to succeed** for a landing workflow that deploys, such as one that
+applies infrastructure changes, so the branch always matches what was applied:
+
+- The queue starts the workflow once per group and never cancels or repeats its run, not even past the
+  timeout, which only marks the landing as overdue on the queue page.
+- If the run fails, is cancelled or deleted, or ends without a result, the group's pull requests leave the
+  queue with a comment linking the run, and nothing lands. A failed run is not retried.
+- While the run is active, pushes to the branch are rejected, including from users allowed to bypass the
+  rule, and the group's pull requests cannot be removed from the queue, closed or deleted. Clearing the
+  queue keeps them. To abort, an administrator cancels the workflow run.
+- When the run succeeds, the group lands even if the rule changed meanwhile.
+
+Write the workflow so it submits `{"skip": true}`, or its landing commit, before it changes anything, so a
+result can't be refused after the changes are made, and fails if the submission fails. Give it a
+concurrency group of its own, or none, and never `cancel-in-progress`. Its run must fit within the Actions
+`ENDLESS_TASK_TIMEOUT`, or Gitea stops it as failed. Rerunning a finished landing run by hand runs it again
+without landing anything.
+
 ## Back-merges
 
 List branches of the repository whose pull requests carry changes already reviewed elsewhere, such as `backmerge/**`

@@ -40,7 +40,8 @@ type MergeQueueLanding struct {
 	LandingSHA    string                   `xorm:"VARCHAR(64)"` // the landing commit on top of CandidateSHA
 	Tags          []string                 `xorm:"TEXT JSON"`   // staged under RefPrefix+"tags/"
 	FailureReason string                   `xorm:"TEXT"`
-	ResultDigest  string                   `xorm:"VARCHAR(64)"` // of the submitted result, so an identical retry succeeds
+	ResultDigest  string                   `xorm:"VARCHAR(64)"`            // of the submitted result, so an identical retry succeeds
+	Required      bool                     `xorm:"NOT NULL DEFAULT false"` // the rule's LandingRequired when the run was dispatched
 
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 }
@@ -55,6 +56,35 @@ const (
 	MergeQueueLandingCommit      MergeQueueLandingOutcome = "commit"      // lands with LandingSHA and Tags
 	MergeQueueLandingFailed      MergeQueueLandingOutcome = "failed"      // every attempt failed, lands without a landing commit
 )
+
+// Committed reports whether the landing's workflow must succeed and was dispatched, so it may have applied the group
+// already. Until it lands or fails, the queue lands nothing else on the branch and nothing may change its group.
+func (l *MergeQueueLanding) Committed() bool {
+	return l.Required && l.Attempt > 0
+}
+
+// ErrPullLanding refuses removing a pull request from a committed landing, whose workflow may have applied it.
+var ErrPullLanding = util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.pulls.merge_queue.landing_locked")
+
+// CheckEntryNotLanding returns ErrPullLanding when the entry is in its branch's committed landing.
+func CheckEntryNotLanding(ctx context.Context, entry *MergeQueueEntry) error {
+	landing, err := GetMergeQueueLanding(ctx, entry.RepoID, entry.BaseBranch)
+	if err != nil {
+		return err
+	} else if landing != nil && landing.Committed() && landing.Contains(entry.ID) {
+		return ErrPullLanding
+	}
+	return nil
+}
+
+// CheckPullNotLanding returns ErrPullLanding when the pull request is in its branch's committed landing.
+func CheckPullNotLanding(ctx context.Context, pullID int64) error {
+	entry, err := GetMergeQueueEntryByPullID(ctx, pullID)
+	if err != nil || entry == nil {
+		return err
+	}
+	return CheckEntryNotLanding(ctx, entry)
+}
 
 // TerminalSHA returns the commit the landing moves the base to.
 func (l *MergeQueueLanding) TerminalSHA() string {
