@@ -64,18 +64,23 @@ applies infrastructure changes, so the branch always matches what was applied:
 
 - The queue starts the workflow once per group and never cancels or repeats its run, not even past the
   timeout, which only marks the landing as overdue on the queue page.
-- If the run fails, is cancelled or deleted, or ends without a result, the group's pull requests leave the
-  queue with a comment linking the run, and nothing lands. A failed run is not retried.
-- While the run is active, pushes to the branch are rejected, including from users allowed to bypass the
-  rule, and the group's pull requests cannot be removed from the queue, closed or deleted. Clearing the
-  queue keeps them. To abort, an administrator cancels the workflow run.
-- When the run succeeds, the group lands even if the rule changed meanwhile.
+- The group's pull requests leave the queue, with a comment, and nothing lands, when the run fails, is
+  cancelled or deleted, or ends without a result, when it can't start, such as when the workflow is missing,
+  Actions are disabled, or the branch requires signed commits and the server has no signing key, or when the
+  branch moved anyway. A failed run is not retried. Actions' cleanup of endless, zombie and abandoned tasks
+  also ends a run as failed.
+- From the moment the run is started until the group lands or leaves the queue, pushes to the branch are
+  rejected, including from users allowed to bypass the rule, and the branch can't be renamed or deleted.
+- While the run is active, the group's pull requests can't be removed from the queue, closed or deleted, and
+  clearing the queue keeps them. To abort, anyone who can write to the repository's Actions cancels the run.
+- When the run succeeds, the group lands even if the rule changed meanwhile. If it still can't land, the
+  reason is in the server log, and a user who may remove the pull requests from the queue can do so; the
+  changes then stay applied but unmerged.
 
 Write the workflow so it submits `{"skip": true}`, or its landing commit, before it changes anything, so a
 result can't be refused after the changes are made, and fails if the submission fails. Give it a
 concurrency group of its own, or none, and never `cancel-in-progress`. Its run must fit within the Actions
-`ENDLESS_TASK_TIMEOUT`, or Gitea stops it as failed. Rerunning a finished landing run by hand runs it again
-without landing anything.
+`ENDLESS_TASK_TIMEOUT`. Rerunning a finished landing run by hand runs it again without landing anything.
 
 ## Back-merges
 

@@ -103,10 +103,11 @@ func testPreReceiveRequiredLanding(t *testing.T) {
 	const branch = "required-landing"
 	base, candidate := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	entry := &pull_model.MergeQueueEntry{RepoID: repo.ID, PullID: pr.ID, BaseBranch: branch}
-	require.NoError(t, db.Insert(ctx, entry))
+	attempt := &actions_model.ActionRunAttempt{RepoID: repo.ID, RunID: 1, Attempt: 1, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, entry, attempt))
 	require.NoError(t, db.Insert(ctx, &pull_model.MergeQueueLanding{
 		RepoID: repo.ID, BaseBranch: branch, EntryIDs: []int64{entry.ID}, TargetBaseSHA: base, CandidateSHA: candidate,
-		Outcome: pull_model.MergeQueueLandingSkip, Attempt: 1, Required: true, Workflow: "apply.yml",
+		Outcome: pull_model.MergeQueueLandingSkip, Attempt: 1, Required: true, Workflow: "apply.yml", RunAttemptID: attempt.ID,
 	}, &git_model.ProtectedBranch{
 		RepoID: repo.ID, RuleName: branch,
 		ProtectedBranchConfig: git_model.ProtectedBranchConfig{
@@ -128,6 +129,10 @@ func testPreReceiveRequiredLanding(t *testing.T) {
 	assertUserError(t, push(0, candidate), http.StatusForbidden, locked) // the owner may bypass the rule
 	assertUserError(t, push(0, git.Sha1ObjectFormat.EmptyObjectID().String()), http.StatusForbidden, locked)
 	assertUserError(t, push(pr.ID, strings.Repeat("c", 40)), http.StatusForbidden, locked)
+	assertUserError(t, push(pr.ID, candidate), http.StatusForbidden, locked) // a merge of the pull request while its run applies it
+	attempt.Status = actions_model.StatusSuccess
+	_, err := db.GetEngine(ctx).ID(attempt.ID).Cols("status").Update(attempt)
+	require.NoError(t, err)
 	assert.NoError(t, push(pr.ID, candidate)) // the queue's own push skips the rule, whose workflow was renamed since
 }
 

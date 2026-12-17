@@ -2080,6 +2080,7 @@
   "repo.pulls.merge_queue.removed": "Removed from the merge queue.",
   "repo.pulls.merge_queue.cannot_update_head": "A pull request for this branch has been added to a merge queue. Branches that are queued for merging cannot be updated. To modify this branch, dequeue the associated pull request.",
   "repo.pulls.merge_queue.landing_locked": "The merge queue is landing this pull request with a landing workflow that must succeed. Wait for it to finish, or cancel the workflow run to remove the pull request from the queue.",
+  "repo.pulls.merge_queue.branch_landing_locked": "The merge queue is landing pull requests on this branch with a landing workflow that must succeed. Wait for it to finish, or cancel the workflow run.",
   "repo.pulls.merge_queue.landing_overdue": "Landing overdue, timed out %s. Cancel its workflow run to abort.",
   "repo.pulls.merge_queue.cannot_change_base": "Cannot change the base branch because the branch has been added to a merge queue.",
   "repo.pulls.merge_queue.queued_title": "Queued to merge…",

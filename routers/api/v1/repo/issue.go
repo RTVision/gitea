@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
@@ -846,6 +847,9 @@ func DeleteIssue(ctx *context.APIContext) {
 		if errors.Is(err, issues_model.ErrStackRevision) {
 			ctx.APIError(http.StatusConflict, "finish or cancel the active stack operation before deleting its pull request")
 			return
+		} else if errors.Is(err, pull_model.ErrPullLanding) {
+			ctx.APIError(http.StatusUnprocessableEntity, ctx.Locale.TrString("repo.pulls.merge_queue.landing_locked"))
+			return
 		}
 		ctx.APIErrorInternal(err)
 		return
@@ -943,6 +947,9 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 		if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, ""); err != nil {
 			if issues_model.IsErrDependenciesLeft(err) {
 				ctx.APIError(http.StatusPreconditionFailed, "cannot close this issue or pull request because it still has open dependencies")
+				return
+			} else if errors.Is(err, pull_model.ErrPullLanding) {
+				ctx.APIError(http.StatusUnprocessableEntity, ctx.Locale.TrString("repo.pulls.merge_queue.landing_locked"))
 				return
 			}
 			ctx.APIErrorInternal(err)

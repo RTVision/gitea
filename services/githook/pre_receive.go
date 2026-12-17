@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 
+	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -123,10 +124,18 @@ func PreReceive(ctx context.Context, opts *PreReceiveOptions) error {
 
 func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) error {
 	branchName := refFullName.BranchName()
-
 	if landing, err := checkRequiredLanding(ctx, branchName, oldCommitID, newCommitID); err != nil || landing {
 		return err
 	}
+	if err := checkBranchUpdate(ctx, oldCommitID, newCommitID, refFullName); err != nil {
+		return err
+	}
+	_, err := checkRequiredLanding(ctx, branchName, oldCommitID, newCommitID) // a landing may have been dispatched meanwhile
+	return err
+}
+
+func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) error {
+	branchName := refFullName.BranchName()
 
 	if err := ctx.checkCanWriteRef(refFullName); err != nil {
 		return err
@@ -492,7 +501,13 @@ func checkRequiredLanding(ctx *preReceiveContext, branchName, oldCommitID, newCo
 			pr, err := issues_model.GetPullRequestByID(ctx, ctx.PullRequestID)
 			if err != nil {
 				return false, fmt.Errorf("Unable to get PullRequest %d Error: %v", ctx.PullRequestID, err)
-			} else if pr.MergedCommitID == landing.CandidateSHA { // the queue records the intent once it approved the landing
+			}
+			attempt, err := actions_model.GetRunAttemptByRepoAndID(ctx, ctx.Repo.ID, landing.RunAttemptID)
+			if err != nil && !errors.Is(err, util.ErrNotExist) {
+				return false, fmt.Errorf("Unable to get run attempt %d: %v", landing.RunAttemptID, err)
+			}
+			// the queue records the intent once it approved the landing, which it does only after the run succeeded
+			if pr.MergedCommitID == landing.CandidateSHA && attempt != nil && attempt.Status == actions_model.StatusSuccess {
 				return true, nil
 			}
 		}

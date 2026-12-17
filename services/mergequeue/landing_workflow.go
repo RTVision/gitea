@@ -116,6 +116,15 @@ func (s *queueState) dispatchLanding(ctx context.Context, last *QueueEntry) erro
 	if err := pull_model.UpdateMergeQueueLandingCols(ctx, landing, "attempt", "outcome", "workflow", "deadline_unix", "required"); err != nil { // before the run exists, so recovery can find it
 		return err
 	}
+	if landing.Required { // the branch is locked from now on, but a push that passed its hooks just before may have landed
+		if base, err := git.GetBranchCommitID(ctx, s.repo, s.branch); err != nil {
+			return err
+		} else if base != landing.TargetBaseSHA {
+			landing.Attempt, landing.Required, landing.Outcome, landing.Workflow, landing.DeadlineUnix = 0, false, pull_model.MergeQueueLandingPrepared, "", 0
+			addToQueue(s.repo.ID, s.branch)
+			return pull_model.UpdateMergeQueueLandingCols(ctx, landing, "attempt", "outcome", "workflow", "deadline_unix", "required")
+		}
+	}
 	if key, _ := git.GetSigningKey(ctx); key == nil && s.rule.RequireSignedCommits {
 		landing.Attempt = maxLandingAttempts // no attempt can succeed
 		return s.failLandingAttempt(ctx, "the branch requires signed commits, and the server has no key to sign the landing commit")
@@ -227,7 +236,7 @@ func (s *queueState) landRequired(ctx context.Context) error {
 	case landing.TerminalSHA(): // pushed; a later pass records the merges this one could not
 		return nil
 	case landing.TargetBaseSHA:
-	default: // only a push bypassing the hooks moves it
+	default: // a push that passed its hooks as the landing was dispatched, or one bypassing them
 		return s.failRequiredLanding(ctx, "the base branch moved while the landing workflow ran, "+notMerged)
 	}
 	group := make([]*QueueEntry, len(landing.EntryIDs))

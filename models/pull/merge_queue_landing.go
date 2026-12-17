@@ -5,10 +5,12 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -66,13 +68,36 @@ func (l *MergeQueueLanding) Committed() bool {
 // ErrPullLanding refuses removing a pull request from a committed landing, whose workflow may have applied it.
 var ErrPullLanding = util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.pulls.merge_queue.landing_locked")
 
-// CheckEntryNotLanding returns ErrPullLanding when the entry is in its branch's committed landing.
+// CheckEntryNotLanding returns ErrPullLanding when the entry is in its branch's committed landing whose run may still
+// apply it. Once the run finished, the queue lands or fails it within a pass, so a landing stuck after that can be left.
 func CheckEntryNotLanding(ctx context.Context, entry *MergeQueueEntry) error {
 	landing, err := GetMergeQueueLanding(ctx, entry.RepoID, entry.BaseBranch)
+	if err != nil || landing == nil || !landing.Committed() || !landing.Contains(entry.ID) {
+		return err
+	}
+	if landing.RunID != 0 {
+		run, err := actions_model.GetRunByRepoAndID(ctx, landing.RepoID, landing.RunID)
+		if errors.Is(err, util.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		} else if run.Status.IsDone() {
+			return nil
+		}
+	}
+	return ErrPullLanding
+}
+
+// ErrBranchLanding refuses renaming or deleting a branch while a required landing lands on it.
+var ErrBranchLanding = util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.pulls.merge_queue.branch_landing_locked")
+
+// CheckBranchNotLanding returns ErrBranchLanding when the branch has a committed landing.
+func CheckBranchNotLanding(ctx context.Context, repoID int64, branch string) error {
+	landing, err := GetMergeQueueLanding(ctx, repoID, branch)
 	if err != nil {
 		return err
-	} else if landing != nil && landing.Committed() && landing.Contains(entry.ID) {
-		return ErrPullLanding
+	} else if landing != nil && landing.Committed() {
+		return ErrBranchLanding
 	}
 	return nil
 }

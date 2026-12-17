@@ -104,7 +104,7 @@ func DeleteBranchPost(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("repo.branch.deletion_failed", branchName))
 	case errors.Is(err, repo_service.ErrBranchIsDefault):
 		ctx.JSONError(ctx.Tr("repo.branch.default_deletion_failed", branchName))
-	case errors.Is(err, issues_model.ErrQueuedPullHead):
+	case errors.Is(err, issues_model.ErrQueuedPullHead), errors.Is(err, pull_model.ErrBranchLanding):
 		ctx.JSONErrorAuto(err)
 	case errors.Is(err, git_model.ErrBranchIsProtected):
 		ctx.JSONError(ctx.Tr("repo.branch.protected_deletion_failed", branchName))

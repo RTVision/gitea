@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -452,7 +453,7 @@ func RenameBranchPost(ctx *context.Context) {
 			ctx.Flash.Error(ctx.Tr("repo.branch.rename_protected_branch_failed"))
 		case errors.Is(err, issues_model.ErrBranchInStack):
 			ctx.Flash.Error(ctx.Tr("repo.pulls.stack_branch_mutation_blocked"))
-		case errors.Is(err, issues_model.ErrQueuedPullHead):
+		case errors.Is(err, issues_model.ErrQueuedPullHead), errors.Is(err, pull_model.ErrBranchLanding):
 			ctx.FlashErrorAuto(err)
 		default:
 			ctx.ServerErrorAuto(err)

@@ -911,6 +911,8 @@ func TestProcessQueueRequiredLandingLands(t *testing.T) {
 	require.NoError(t, pr.LoadIssue(ctx))
 	require.ErrorIs(t, issue_service.CloseIssue(ctx, pr.Issue, owner, ""), pull_model.ErrPullLanding)
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+	_, err = repo_service.RenameBranch(ctx, repo, owner, branch, branch+"-renamed")
+	require.ErrorIs(t, err, pull_model.ErrBranchLanding)
 
 	// nor does the rule changing, once the landing was dispatched
 	rule.MergeQueue.LandingWorkflow, rule.MergeQueue.LandingRequired = "renamed.yml", false
@@ -955,6 +957,20 @@ func TestProcessQueueRequiredLandingFails(t *testing.T) {
 		require.NoError(t, processQueue(ctx, rule.RepoID, branch))
 		assertLandingFailed(t, pr, landing, run)
 	})
+	t.Run("dequeued after its run finished", func(t *testing.T) {
+		const branch = "queue-required-dequeued"
+		rule, pr, landing, run := prepareRequiredLanding(t, branch)
+		run.Status = actions_model.StatusSuccess // without a result, which the queue may not have seen yet
+		_, err := db.GetEngine(ctx).ID(run.ID).Cols("status").Update(run)
+		require.NoError(t, err)
+		owner := rule.Repo.MustOwner(ctx)
+		perm, err := access_model.GetDoerRepoPermission(ctx, rule.Repo, owner)
+		require.NoError(t, err)
+		require.NoError(t, Dequeue(ctx, owner, perm, pr))
+		assertRemoved(t, pr, issues_model.MergeQueueRemovedByUser)
+		require.NoError(t, processQueue(ctx, rule.RepoID, branch))
+		unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
+	})
 	t.Run("dispatch fails", func(t *testing.T) {
 		const branch = "queue-required-dispatch"
 		rule, pr, _ := prepareLandingWorkflowQueue(t, branch)
@@ -989,4 +1005,26 @@ func TestProcessQueueRequiredLandingAdoptsInterruptedDispatch(t *testing.T) {
 		require.NoError(t, processQueue(ctx, repo.ID, branch))
 		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, Outcome: pull_model.MergeQueueLandingPending, RunID: orphan.ID, Attempt: 1, Required: true})
 	}
+}
+
+func TestRequiredLandingDispatchBacksOutWhenBaseMoved(t *testing.T) {
+	ctx := t.Context()
+	const branch = "queue-required-base-moved"
+	rule, _, entry := prepareLandingWorkflowQueue(t, branch)
+	repo := rule.Repo
+	rule.MergeQueue.LandingRequired = true
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	entries, err := loadQueue(ctx, repo, branch)
+	require.NoError(t, err)
+	landing := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{BaseBranch: branch})
+	state := &queueState{repo: repo, gitRepo: gitRepo, rule: rule, branch: branch, entries: entries, landing: landing}
+	require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+branch, entry.GroupHeadSHA)) // a push that passed its hooks before the landing locked the branch
+	require.NoError(t, state.dispatchLanding(ctx, entries[0]))
+	landing = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
+	assert.Equal(t, pull_model.MergeQueueLandingPrepared, landing.Outcome)
+	assert.Zero(t, landing.Attempt)
+	assert.False(t, landing.Required)
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: entry.ID})
 }
