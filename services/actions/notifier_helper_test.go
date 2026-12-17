@@ -211,7 +211,7 @@ func TestScopedWorkflowFiltersUseStackTrunk(t *testing.T) {
 			events, err := actions_module.GetEventsFromContent(content)
 			require.NoError(t, err)
 			scopedWorkflowCache.Add(source.ID, &cachedScopedWorkflows{sha: branch.CommitID, parsed: []*actions_module.ParsedScopedWorkflow{{EntryName: "check.yml", Content: content, Events: events}}})
-			matched, filtered, err := detectScopedWorkflowsForSource(t.Context(), &notifyInput{Event: actions_module.GithubEventPullRequest, Payload: payload}, nil, nil, source)
+			matched, filtered, err := detectScopedWorkflowsForSource(t.Context(), &notifyInput{Repo: source, Event: actions_module.GithubEventPullRequest, Payload: payload}, nil, nil, nil, source, actions_module.NewPathFilter())
 			require.NoError(t, err)
 			assert.Equal(t, tc.matched, len(matched) == 1)
 			assert.Equal(t, !tc.matched, len(filtered) == 1)
