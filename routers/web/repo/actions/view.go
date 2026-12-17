@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/modules/web/middleware"
+	webhook_module "gitea.dev/modules/webhook"
 	"gitea.dev/routers/common"
 	context_module "gitea.dev/services/context"
 )
@@ -253,6 +255,9 @@ type ViewStepLogLine struct {
 	Timestamp float64 `json:"timestamp"`
 }
 
+// MergeQueueGroupRef retains the PR index after the queue branch is deleted.
+var mergeGroupPRRef = regexp.MustCompile(`/pr-([1-9][0-9]*)-([0-9a-f]{40}|[0-9a-f]{64})$`)
+
 func viewPullRequestFromRun(ctx context.Context, run *actions_model.ActionRun, prPayload *api.PullRequestPayload) *ViewPullRequest {
 	if run.Repo == nil {
 		return nil
@@ -273,6 +278,12 @@ func viewPullRequestFromRun(ctx context.Context, run *actions_model.ActionRun, p
 			Index: fmt.Sprintf("#%d", prPayload.Index),
 			Link:  link,
 		}
+	}
+	if run.Event == webhook_module.HookEventMergeGroup {
+		if match := mergeGroupPRRef.FindStringSubmatch(run.Ref); match != nil {
+			return &ViewPullRequest{Index: "#" + match[1], Link: run.Repo.Link() + "/pulls/" + match[1]}
+		}
+		return nil
 	}
 	// Push-triggered run: surface an open PR whose head matches this branch so
 	// users coming from a PR's check details can navigate back to it.

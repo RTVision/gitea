@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/translation"
+	webhook_module "gitea.dev/modules/webhook"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,6 +37,17 @@ func TestViewPullRequestFromRun(t *testing.T) {
 		run := &actions_model.ActionRun{Repo: repo, Ref: "refs/stack-pulls/123/head"}
 		payload := &api.PullRequestPayload{Index: 7, PullRequest: &api.PullRequest{HTMLURL: "https://gitea.example/fork/repo/pulls/7"}}
 		assert.Equal(t, &ViewPullRequest{Index: "#7", Link: payload.PullRequest.HTMLURL}, viewPullRequestFromRun(t.Context(), run, payload))
+	})
+
+	t.Run("merge group on a release branch", func(t *testing.T) {
+		ref := pull_model.MergeQueueGroupRef("release/20261215", 2627, "56689519c6fd6c7552b89c5b20f6405634c5abe9")
+		run := &actions_model.ActionRun{Repo: repo, Ref: ref, Event: webhook_module.HookEventMergeGroup}
+		assert.Equal(t, &ViewPullRequest{Index: "#2627", Link: "/owner/repo/pulls/2627"}, viewPullRequestFromRun(t.Context(), run, nil))
+	})
+
+	t.Run("merge group without a PR index", func(t *testing.T) {
+		run := &actions_model.ActionRun{Repo: repo, Ref: "refs/heads/main", Event: webhook_module.HookEventMergeGroup}
+		assert.Nil(t, viewPullRequestFromRun(t.Context(), run, nil))
 	})
 
 	t.Run("nil repo", func(t *testing.T) {
