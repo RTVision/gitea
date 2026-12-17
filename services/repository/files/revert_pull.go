@@ -63,10 +63,7 @@ func RevertPullRequest(ctx reqctx.RequestContext, repo *repo_model.Repository, d
 	if err != nil || ancestor != pr.MergedCommitID {
 		return nil, fmt.Errorf("%w: merged revision is no longer in the target branch", ErrPullRevertUnavailable)
 	}
-	if err := t.RefreshIndex(ctx); err != nil {
-		return nil, err
-	}
-	conflict, _, err := pull.AttemptThreeWayMerge(ctx, t.basePath, t.gitRepo, pr.MergedCommitID, opts.LastCommitID, originalBase, fmt.Sprintf("Revert pull request %d", pr.Index))
+	conflict, err := pull.AttemptThreeWayMerge(ctx, t.basePath, t.gitRepo, pr.MergedCommitID, opts.LastCommitID, originalBase, fmt.Sprintf("Revert pull request %d", pr.Index))
 	if err != nil {
 		return nil, err
 	}

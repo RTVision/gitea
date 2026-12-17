@@ -174,16 +174,12 @@ func storeStackLayerCandidate(mergeCtx *mergeContext, candidate, ref string) err
 func mergeStackLayerCandidate(mergeCtx *mergeContext, head, lowerHead string, style repo_model.MergeStyle) (base, candidate string, err error) {
 	if lowerHead != "" && style == repo_model.MergeStyleSquash {
 		// the layer below landed as a squash its head lacks; recording it keeps that content out of this squash
-		tree := head + "^{tree}"
-		if git.DefaultFeatures().SupportGitMergeTree { // older Git relies on the caller's same-tree check
-			// merging from the layer below keeps base content the head lacks, such as entries ahead in a merge queue
-			var conflicted bool
-			var files []string
-			if tree, conflicted, files, err = git.MergeTree(mergeCtx, mergeCtx.tmpRepo, git.BranchPrefix+tmpRepoBaseBranch, head, lowerHead); err != nil {
-				return "", "", err
-			} else if conflicted {
-				return "", "", ErrMergeConflicts{Style: style, StdOut: strings.Join(files, "\n"), Err: errors.New("stack layer conflicts with its base")}
-			}
+		// Merging from the layer below keeps base content the head lacks, such as entries ahead in a merge queue.
+		tree, conflicted, files, err := git.MergeTree(mergeCtx, mergeCtx.tmpRepo, git.BranchPrefix+tmpRepoBaseBranch, head, lowerHead)
+		if err != nil {
+			return "", "", err
+		} else if conflicted {
+			return "", "", ErrMergeConflicts{Style: style, StdOut: strings.Join(files, "\n"), Err: errors.New("stack layer conflicts with its base")}
 		}
 		recorded, _, err := gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).
 			AddOptionValues("-p", git.BranchPrefix+tmpRepoTrackingBranch).AddOptionValues("-p", git.BranchPrefix+tmpRepoBaseBranch).

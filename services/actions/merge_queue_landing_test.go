@@ -30,7 +30,7 @@ func TestDispatchMergeQueueLanding(t *testing.T) {
 	const baseRef, candidateRef = "refs/heads/landing-base", "refs/heads/gitea-merge-queue/landing-candidate"
 	workflow := func(job string) string {
 		return `
-on: {merge_group: {types: [landing_requested]}}
+on: {merge_group: {types: [landing_requested], paths: [candidate.txt]}}
 jobs: {` + job + `: {runs-on: linux, steps: [{run: echo done}]}}
 `
 	}
@@ -39,7 +39,7 @@ jobs: {` + job + `: {runs-on: linux, steps: [{run: echo done}]}}
 			{Path: ".gitea/workflows/version.yml", Content: workflow("version")},
 			{Path: ".gitea/workflows/queue.yml", Content: "on: merge_group\njobs: {check: {runs-on: linux, steps: [{run: echo done}]}}\n"},
 		}},
-		{Ref: candidateRef, Files: []git.FastImportFile{{Path: ".gitea/workflows/version.yml", Content: workflow("changed")}}},
+		{Ref: candidateRef, Files: []git.FastImportFile{{Path: ".gitea/workflows/version.yml", Content: workflow("changed")}, {Path: "candidate.txt", Content: "land"}}},
 	}))
 	baseSHA, err := git.GetFullCommitID(ctx, repo, baseRef)
 	require.NoError(t, err)

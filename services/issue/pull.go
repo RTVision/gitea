@@ -281,6 +281,11 @@ func hasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		reviews = validApprovingReviews
 	}
 
+	reviewerTeams, err := GetReviewerTeams(ctx, pr.BaseRepo)
+	if err != nil {
+		log.Error("HasAllRequiredCodeownerReviews: failed to load reviewer teams for PR %d: %v", pr.ID, err)
+		return false
+	}
 	teamMembersByID := make(map[int64][]*user_model.User)
 
 	for _, rule := range matchingRules {
@@ -291,6 +296,9 @@ func hasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 			}
 		}
 		for _, t := range rule.Teams {
+			if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *org_model.Team) bool { return reviewerTeam.ID == t.ID }) {
+				continue // never requested to review, see pullRequestCodeOwnersReview
+			}
 			members, ok := teamMembersByID[t.ID]
 			if !ok {
 				if err := t.LoadMembers(ctx); err != nil {
@@ -477,15 +485,18 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		}
 	}
 
+	var reviewerTeams []*org_model.Team
+	if len(uniqTeams) > 0 {
+		if reviewerTeams, err = GetReviewerTeams(ctx, pr.BaseRepo); err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range uniqTeams {
 		if removedTeams[t.ID] {
 			continue
 		}
-		// only teams of the repository owner can be requested, as for a manual review request
-		if t.OrgID != pr.BaseRepo.OwnerID {
-			continue
-		}
-		if pr.BaseRepo.IsPrivate && !org_model.HasTeamRepo(ctx, t.OrgID, t.ID, pr.BaseRepo.ID) {
+		// only teams of the repository owner that can read the pull requests can be requested, as for a manual review request
+		if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *org_model.Team) bool { return reviewerTeam.ID == t.ID }) {
 			continue
 		}
 		reviewed, err := teamMemberHasReviewed(ctx, pr.IssueID, t)
