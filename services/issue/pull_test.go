@@ -10,12 +10,17 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -115,6 +120,34 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 			assert.Equal(t, before+int64(tc.wantUsers+tc.wantTeams), after)
 		})
 	}
+}
+
+func TestStackCodeOwnerApprovalUsesTrunkTeams(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadBaseRepo(ctx))
+	trunk := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+	_, err := git.ForceFastImportWithInit(ctx, gitrepo.RepoLocalPath(trunk), []git.FastImportCommit{
+		{Ref: "refs/heads/release", Files: []git.FastImportFile{{Path: "CODEOWNERS", Content: "*.md @org3/team1\n"}}},
+	})
+	require.NoError(t, err)
+	_, err = git.ForceFastImportWithInit(ctx, gitrepo.RepoLocalPath(pr.BaseRepo), []git.FastImportCommit{
+		{Ref: "refs/heads/master"},
+		{Ref: pr.GetGitHeadRefName(), Parent: ":1", Files: []git.FastImportFile{{Path: "layer.md", Content: "change"}}},
+	})
+	require.NoError(t, err)
+	parent, err := git.GetFullCommitID(ctx, pr.BaseRepo, "refs/heads/master")
+	require.NoError(t, err)
+	stack := &issues_model.PullRequestStack{RepoID: trunk.ID, TrunkBranch: "release", State: issues_model.StackStateOpen, Revision: 1}
+	require.NoError(t, db.Insert(ctx, stack))
+	require.NoError(t, db.Insert(ctx, &issues_model.StackEntry{StackID: stack.ID, PullRequestID: pr.ID, Position: 1, OldParentSHA: parent}))
+	require.NoError(t, db.Insert(ctx, &issues_model.StackBranchClaim{StackID: stack.ID, PullRequestID: pr.ID, BranchKey: issues_model.StackBranchKey(pr.HeadRepoID, pr.HeadBranch)}))
+
+	rule := &git_model.ProtectedBranch{RepoID: trunk.ID, ProtectedBranchConfig: git_model.ProtectedBranchConfig{BlockOnCodeownerReviews: true}}
+	assert.False(t, HasAllRequiredCodeownerReviewsWithReviews(ctx, rule, pr, issues_model.ReviewList{}))
+	assert.True(t, HasAllRequiredCodeownerReviewsWithReviews(ctx, rule, pr, issues_model.ReviewList{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove}}))
 }
 
 func TestMatchCodeOwnerRules(t *testing.T) {

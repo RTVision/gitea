@@ -46,8 +46,8 @@ func IsCodeOwnerFile(f string) bool {
 	return slices.Contains(codeOwnerFiles, f)
 }
 
-// Get all code owner rules for a given pr + repo combination.
-func getCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest) ([]*issues_model.CodeOwnerRule, []string, error) {
+// Return the repository that supplies both the rules and the eligible approval teams.
+func getCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest) ([]*issues_model.CodeOwnerRule, *repo_model.Repository, error) {
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -76,7 +76,11 @@ func getCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest) ([]*is
 	if err != nil {
 		return nil, nil, err
 	}
-	return GetCodeOwnerRules(ctx, policyGitRepo, commit)
+	rules, warnings, err := GetCodeOwnerRules(ctx, policyGitRepo, commit)
+	for _, warning := range warnings {
+		log.Warn("CODEOWNERS parsing for PR %s#%d: %s", pr.BaseRepo.FullName(), pr.ID, warning)
+	}
+	return rules, policyRepo, err
 }
 
 const maxCodeOwnersFileSize = 3 * 1024 * 1024 // 3M as GitHub
@@ -138,46 +142,43 @@ func GetCodeOwnerRules(ctx context.Context, repo *git.Repository, commit *git.Co
 // Get the matching code owner rules for a given pr + repo combination. The returned
 // complete flag is false when rule matching was cut short by the match budget, so
 // the returned slice is only a partial set of the matching rules.
-func getMatchingCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest) (matchingRules []*issues_model.CodeOwnerRule, complete bool, err error) {
+func getMatchingCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest) (matchingRules []*issues_model.CodeOwnerRule, policyRepo *repo_model.Repository, complete bool, err error) {
 	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	repo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	defer closer.Close()
 
-	rules, warnings, err := getCodeOwnerRules(ctx, pr)
+	rules, policyRepo, err := getCodeOwnerRules(ctx, pr)
 	if err != nil {
-		return nil, false, err
-	}
-	for _, warning := range warnings {
-		log.Warn("CODEOWNERS parsing for PR %s#%d: %s", pr.BaseRepo.FullName(), pr.ID, warning)
+		return nil, nil, false, err
 	}
 	if len(rules) == 0 {
-		return nil, true, nil
+		return nil, policyRepo, true, nil
 	}
 
 	// get the mergebase
 	mergeBase, err := issues_model.StackComparisonBase(ctx, pr)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 
 	// https://github.com/go-gitea/gitea/issues/29763, we need to get the files changed
 	// between the merge base and the head commit but not the base branch and the head commit
 	changedFiles, err := repo.GetFilesChangedBetween(ctx, mergeBase, pr.GetGitHeadRefName())
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 
-	matchingRules, warnings = MatchCodeOwnerRules(rules, changedFiles)
+	matchingRules, warnings := MatchCodeOwnerRules(rules, changedFiles)
 	complete = len(warnings) == 0
 	if !complete {
 		log.Warn("CODEOWNERS matching for PR %s#%d exceeded its time budget; some rules were not evaluated", pr.BaseRepo.FullName(), pr.ID)
 	}
-	return matchingRules, complete, nil
+	return matchingRules, policyRepo, complete, nil
 }
 
 // MatchCodeOwnerRules selects matching rules, with the last match winning within each named section.
@@ -237,7 +238,7 @@ func hasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		return true
 	}
 
-	matchingRules, complete, err := getMatchingCodeOwnerRules(ctx, pr)
+	matchingRules, policyRepo, complete, err := getMatchingCodeOwnerRules(ctx, pr)
 	if err != nil {
 		log.Error("HasAllRequiredCodeownerReviews: failed to match code owner rules for PR %d: %v", pr.ID, err)
 		return false
@@ -281,7 +282,7 @@ func hasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		reviews = validApprovingReviews
 	}
 
-	reviewerTeams, err := GetReviewerTeams(ctx, pr.BaseRepo)
+	reviewerTeams, err := GetReviewerTeams(ctx, policyRepo)
 	if err != nil {
 		log.Error("HasAllRequiredCodeownerReviews: failed to load reviewer teams for PR %d: %v", pr.ID, err)
 		return false
@@ -297,7 +298,7 @@ func hasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		}
 		for _, t := range rule.Teams {
 			if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *org_model.Team) bool { return reviewerTeam.ID == t.ID }) {
-				continue // never requested to review, see pullRequestCodeOwnersReview
+				continue
 			}
 			members, ok := teamMembersByID[t.ID]
 			if !ok {
@@ -376,7 +377,7 @@ func PullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 
 	// The notifier only requests reviews, so a partial (budget-truncated) rule set is
 	// acceptable here; the complete flag matters only for the merge gate.
-	matchingRules, _, err := getMatchingCodeOwnerRules(ctx, pr)
+	matchingRules, _, _, err := getMatchingCodeOwnerRules(ctx, pr)
 	if err != nil {
 		return nil, err
 	}
