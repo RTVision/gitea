@@ -121,6 +121,7 @@ func TestNestedStackWorkflowContext(t *testing.T) {
 		stack := &issues_model.PullRequestStack{RepoID: repo.ID, TrunkBranch: trunk, State: issues_model.StackStateOpen}
 		require.NoError(t, db.Insert(ctx, stack))
 		require.NoError(t, db.Insert(ctx, &issues_model.StackBranchClaim{StackID: stack.ID, PullRequestID: pullID, BranchKey: issues_model.StackBranchKey(repo.ID, head)}))
+		require.NoError(t, db.Insert(ctx, &issues_model.StackEntry{StackID: stack.ID, PullRequestID: pullID, Position: 1}))
 		return stack
 	}
 	lower := addStack(2, "branch2", "develop")

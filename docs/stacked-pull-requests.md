@@ -260,10 +260,14 @@ The ordinary `base` fields describe the immediate parent. Actions branch filters
 and OIDC claims use the stack's own trunk. Path filters use the layer diff.
 
 For nested stacks, Actions `base_ref` follows open parent layers in the same
-repository to the outermost trunk when the run starts. For example, if one
+repository, including fork mirrors, to the outermost trunk. For example, if one
 stack targets `feature/api` and that branch is a layer in a stack targeting
 `develop`, `base_ref` is `develop`. Use `gitea.event.pull_request.stack.base.ref`
-for the actual landing branch (`feature/api`). Reruns keep the recorded value.
+for the actual landing branch (`feature/api`). Use that branch or the PR number
+in concurrency groups to keep runs with a shared outer trunk separate.
+
+Reruns keep the recorded value. After a server rollback to a version without
+nested stack support, reruns use the landing branch instead.
 
 Actions loads repository-level `pull_request_target` workflows from the default
 branch. For a stack on `release` in a repository whose default is `main`, put the

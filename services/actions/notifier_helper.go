@@ -167,7 +167,7 @@ func (input *notifyInput) prepareStackWorkflow(ctx context.Context) error {
 	}
 	root, err := issues_model.ResolveStackRootBranch(ctx, stack)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve stack root branch: %w", err)
 	}
 	if root != stack.TrunkBranch {
 		input.stackRootRef = root
