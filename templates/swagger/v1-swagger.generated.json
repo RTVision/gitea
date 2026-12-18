@@ -28971,7 +28971,6 @@
           "x-go-name": "Scopes",
           "example": [
             "all",
-            "read:activitypub",
             "write:commitstatus",
             "read:issue",
             "write:misc",
