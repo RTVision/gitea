@@ -102,6 +102,11 @@ func Clear(ctx context.Context, doer *user_model.User, repo *repo_model.Reposito
 			return err
 		}
 		for _, entry := range entries {
+			if err := pull_model.CheckEntryNotLanding(ctx, entry.MergeQueueEntry); errors.Is(err, pull_model.ErrPullLanding) {
+				continue // its run may be applying it
+			} else if err != nil {
+				return err
+			}
 			if err := removeEntry(ctx, repo, entry.MergeQueueEntry, entry.PullRequest, doer, issues_model.MergeQueueRemovedCleared); err != nil {
 				return err
 			}

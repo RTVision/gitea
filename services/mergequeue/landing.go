@@ -163,7 +163,7 @@ func (s *queueState) landingGroup(ctx context.Context, group []*QueueEntry, base
 
 // retireLanding removes a landing and its refs. It keeps the landing when a ref remains, so a later pass retries.
 func (s *queueState) retireLanding(ctx context.Context, landing *pull_model.MergeQueueLanding) bool {
-	if landing.RunID != 0 {
+	if landing.RunID != 0 && !landing.Required { // only an admin stops a required landing's run, which may be applying it
 		s.cancelLandingRun(ctx, landing.RunID)
 	}
 	if err := pull_model.ClearMergeQueueLandingCandidate(ctx, landing.ID); err != nil {

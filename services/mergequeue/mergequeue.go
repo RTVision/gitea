@@ -159,6 +159,9 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 		}
 		state.landing = nil
 	}
+	if state.landing != nil && state.landing.Committed() {
+		return state.finishRequiredLanding(ctx)
+	}
 	if len(state.entries) == 0 {
 		return nil
 	}
@@ -184,6 +187,9 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 		pr := entry.PullRequest
 		var reason issues_model.MergeQueueRemovalReason
 		switch {
+		case s.landing != nil && s.landing.Committed() && s.landing.Contains(entry.ID) && (pr == nil || !pr.HasMerged):
+			live = append(live, entry) // its run may have applied it, so it lands or fails with the landing
+			continue
 		case pr == nil:
 			reason = issues_model.MergeQueueRemovedClosed
 		case pr.HasMerged:
@@ -554,6 +560,11 @@ func (s *queueState) removeEntries(ctx context.Context, reason issues_model.Merg
 }
 
 func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason) error {
+	if reason != issues_model.MergeQueueRemovedMerged && reason != issues_model.MergeQueueRemovedAlreadyMerged && reason != issues_model.MergeQueueRemovedLandingFailed {
+		if err := pull_model.CheckEntryNotLanding(ctx, entry); err != nil {
+			return err
+		}
+	}
 	pulls, err := entryPulls(ctx, entry, pr)
 	if err != nil {
 		return err

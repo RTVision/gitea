@@ -14,6 +14,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -160,6 +161,8 @@ func DeleteBranch(ctx *context.APIContext) {
 			ctx.APIError(http.StatusConflict, err.Error())
 		case errors.Is(err, git_model.ErrBranchIsProtected):
 			ctx.APIError(http.StatusForbidden, "branch protected")
+		case errors.Is(err, pull_model.ErrBranchLanding):
+			ctx.APIErrorAuto(err)
 		default:
 			ctx.APIErrorInternal(err)
 		}
@@ -507,6 +510,8 @@ func RenameBranch(ctx *context.APIContext) {
 			ctx.APIError(http.StatusConflict, err.Error())
 		case errors.Is(err, git_model.ErrBranchIsProtected):
 			ctx.APIError(http.StatusForbidden, "Failed to rename branch due to branch protection rules.")
+		case errors.Is(err, pull_model.ErrBranchLanding):
+			ctx.APIErrorAuto(err)
 		default:
 			ctx.APIErrorInternal(err)
 		}
@@ -1328,6 +1333,7 @@ func applyMergeQueueOption(ctx *context.APIContext, pb *git_model.ProtectedBranc
 		cfg.LandingWorkflow = optional.FromPtr(opt.LandingWorkflow).ValueOrDefault(cfg.LandingWorkflow)
 		cfg.LandingTagPatterns = optional.FromPtr(opt.LandingTagPatterns).ValueOrDefault(cfg.LandingTagPatterns)
 		cfg.LandingTimeoutMinutes = optional.FromPtr(opt.LandingTimeoutMinutes).ValueOrDefault(cfg.LandingTimeoutMinutes)
+		cfg.LandingRequired = optional.FromPtr(opt.LandingRequired).ValueOrDefault(cfg.LandingRequired)
 		cfg.BackMergeBranchPatterns = optional.FromPtr(opt.BackMergeBranchPatterns).ValueOrDefault(cfg.BackMergeBranchPatterns)
 	}
 	return pb.SetMergeQueue(optional.FromPtr(require).ValueOrDefault(pb.RequireMergeQueue), cfg, ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig())

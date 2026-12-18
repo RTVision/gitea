@@ -13,6 +13,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
+	pull_model "gitea.dev/models/pull"
 	"gitea.dev/models/renderhelper"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/htmlutil"
@@ -121,6 +122,8 @@ func NewComment(ctx *context.Context) {
 					} else {
 						ctx.Flash.Error(ctx.Tr("repo.issues.dependency.issue_close_blocked"))
 					}
+				} else if errors.Is(err, pull_model.ErrPullLanding) {
+					ctx.Flash.Error(ctx.Tr("repo.pulls.merge_queue.landing_locked"))
 				}
 			} else {
 				if err := stopTimerIfAvailable(ctx, ctx.Doer, issue); err != nil {

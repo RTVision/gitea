@@ -21,6 +21,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
@@ -31,6 +32,7 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
@@ -99,14 +101,29 @@ func (s *queueState) awaitLandingWorkflow(ctx context.Context, group []*QueueEnt
 
 func (s *queueState) dispatchLanding(ctx context.Context, last *QueueEntry) error {
 	landing := s.landing
+	if landing.Committed() { // its first run may have applied the group
+		return fmt.Errorf("dispatchLanding: required landing %d was already dispatched", landing.ID)
+	}
 	if landing.Attempt >= maxLandingAttempts {
 		return s.failLandingAttempt(ctx, landing.FailureReason)
 	}
 	landing.Attempt++
 	landing.Outcome, landing.Workflow = pull_model.MergeQueueLandingDispatching, s.rule.MergeQueue.LandingWorkflow
 	landing.DeadlineUnix = timeutil.TimeStampNow().AddDuration(s.rule.MergeQueue.LandingTimeout())
-	if err := pull_model.UpdateMergeQueueLandingCols(ctx, landing, "attempt", "outcome", "workflow", "deadline_unix"); err != nil { // before the run exists, so recovery can find it
+	if landing.Attempt == 1 {
+		landing.Required = s.rule.MergeQueue.LandingRequired
+	}
+	if err := pull_model.UpdateMergeQueueLandingCols(ctx, landing, "attempt", "outcome", "workflow", "deadline_unix", "required"); err != nil { // before the run exists, so recovery can find it
 		return err
+	}
+	if landing.Required { // the branch is locked from now on, but a push that passed its hooks just before may have landed
+		if base, err := git.GetBranchCommitID(ctx, s.repo, s.branch); err != nil {
+			return err
+		} else if base != landing.TargetBaseSHA {
+			landing.Attempt, landing.Required, landing.Outcome, landing.Workflow, landing.DeadlineUnix = 0, false, pull_model.MergeQueueLandingPrepared, "", 0
+			addToQueue(s.repo.ID, s.branch)
+			return pull_model.UpdateMergeQueueLandingCols(ctx, landing, "attempt", "outcome", "workflow", "deadline_unix", "required")
+		}
 	}
 	if key, _ := git.GetSigningKey(ctx); key == nil && s.rule.RequireSignedCommits {
 		landing.Attempt = maxLandingAttempts // no attempt can succeed
@@ -155,6 +172,9 @@ func (s *queueState) recordLandingRun(ctx context.Context, runID int64) error {
 // A landing failure never dequeues the group, since its pull requests passed their checks.
 func (s *queueState) failLandingAttempt(ctx context.Context, reason string) error {
 	landing := s.landing
+	if landing.Required {
+		return s.failRequiredLanding(ctx, reason)
+	}
 	log.Warn("Merge queue landing %d of repo %d branch %s, attempt %d: %s", landing.ID, s.repo.ID, s.branch, landing.Attempt, reason)
 	if landing.RunID != 0 {
 		s.cancelLandingRun(ctx, landing.RunID)
@@ -166,6 +186,125 @@ func (s *queueState) failLandingAttempt(ctx context.Context, reason string) erro
 	}
 	if err := s.removeLandingRefs(ctx, landing.RefPrefix()+"landing", landing.RefPrefix()+"tags/"); err != nil {
 		log.Error("Remove landing commit refs of merge queue landing %d: %v", landing.ID, err) // retiring the landing removes them
+	}
+	addToQueue(s.repo.ID, s.branch)
+	return nil
+}
+
+// finishRequiredLanding waits for a committed landing's run and lands its group once the run succeeded, however long
+// it takes. The queue moves nothing else on the branch meanwhile, so the group stays as the run saw it.
+func (s *queueState) finishRequiredLanding(ctx context.Context) error {
+	landing := s.landing
+	switch landing.Outcome {
+	case pull_model.MergeQueueLandingFailed: // an interrupted failure
+		return s.failRequiredLanding(ctx, landing.FailureReason)
+	case pull_model.MergeQueueLandingDispatching:
+		return s.recoverDispatch(ctx)
+	case pull_model.MergeQueueLandingPending:
+		run, err := actions_model.GetRunByRepoAndID(ctx, s.repo.ID, landing.RunID)
+		if errors.Is(err, util.ErrNotExist) {
+			return s.failRequiredLanding(ctx, "the landing workflow run was deleted")
+		} else if err != nil || !run.Status.IsDone() {
+			return err
+		}
+		return s.failRequiredLanding(ctx, fmt.Sprintf("the landing workflow run ended %s without a result", run.Status))
+	case pull_model.MergeQueueLandingSkip, pull_model.MergeQueueLandingCommit:
+	default:
+		return fmt.Errorf("finishRequiredLanding: landing %d has outcome %q", landing.ID, landing.Outcome)
+	}
+	attempt, err := actions_model.GetRunAttemptByRepoAndID(ctx, s.repo.ID, landing.RunAttemptID)
+	switch {
+	case errors.Is(err, util.ErrNotExist):
+		return s.failRequiredLanding(ctx, "the landing workflow run was deleted")
+	case err != nil || !attempt.Status.IsDone():
+		return err
+	case attempt.Status != actions_model.StatusSuccess:
+		return s.failRequiredLanding(ctx, fmt.Sprintf("the landing workflow run ended %s after submitting its result", attempt.Status))
+	}
+	return s.landRequired(ctx)
+}
+
+// landRequired lands a committed landing whose run succeeded, as the run saw it: its entries in order, on TargetBaseSHA.
+func (s *queueState) landRequired(ctx context.Context) error {
+	landing := s.landing
+	base, err := s.gitRepo.GetBranchCommitID(ctx, s.branch)
+	if err != nil {
+		return err
+	}
+	const notMerged = "so the changes its workflow applied were not merged"
+	switch base {
+	case landing.TerminalSHA(): // pushed; a later pass records the merges this one could not
+		return nil
+	case landing.TargetBaseSHA:
+	default: // a push that passed its hooks as the landing was dispatched, or one bypassing them
+		return s.failRequiredLanding(ctx, "the base branch moved while the landing workflow ran, "+notMerged)
+	}
+	group := make([]*QueueEntry, len(landing.EntryIDs))
+	for i, id := range landing.EntryIDs {
+		j := slices.IndexFunc(s.entries, func(entry *QueueEntry) bool { return entry.ID == id })
+		if j < 0 || s.entries[j].PullRequest == nil {
+			return s.failRequiredLanding(ctx, "a pull request of the landing left the queue, "+notMerged)
+		}
+		group[i] = s.entries[j]
+	}
+	push, _, err := s.landingPush(ctx, group, base)
+	if err != nil {
+		return err
+	}
+	if err := pull_service.MergeQueuePullRequests(ctx, group, push); err != nil {
+		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && !strings.Contains(rejected.Message, private.InternalServerConnectionError) {
+			log.Error("Merge queue required landing %d rejected, the next scheduled pass retries: %v", landing.ID, err) // dequeuing would leave what was applied unmerged
+			return nil
+		}
+		return err
+	}
+	for _, entry := range group {
+		if entry.PullRequest.HasMerged {
+			if err := s.removeEntries(ctx, issues_model.MergeQueueRemovedMerged, entry); err != nil {
+				return err
+			}
+		}
+	}
+	addToQueue(s.repo.ID, s.branch) // retires the landing, which unlocks the branch
+	return nil
+}
+
+// failRequiredLanding removes the pull requests of a required landing that failed, without landing them. It records
+// the failure first, so a pass after an interruption finishes removing them.
+func (s *queueState) failRequiredLanding(ctx context.Context, reason string) error {
+	landing := s.landing
+	if landing.Outcome != pull_model.MergeQueueLandingFailed {
+		log.Warn("Merge queue required landing %d of repo %d branch %s failed: %s", landing.ID, s.repo.ID, s.branch, reason)
+		landing.Outcome, landing.FailureReason = pull_model.MergeQueueLandingFailed, reason
+		if err := pull_model.UpdateMergeQueueLandingCols(ctx, landing, "outcome", "failure_reason"); err != nil {
+			return err
+		}
+	}
+	content := fmt.Sprintf("The merge queue removed this pull request because its required landing failed: %s.", landing.FailureReason)
+	if landing.RunID != 0 {
+		content += fmt.Sprintf(" Its landing workflow run may have applied part of it: %s/actions/runs/%d", s.repo.HTMLURL(ctx), landing.RunID)
+	}
+	bot := user_model.NewActionsUser()
+	for _, entry := range s.entries {
+		if !landing.Contains(entry.ID) {
+			continue
+		}
+		pulls, err := entryPulls(ctx, entry.MergeQueueEntry, entry.PullRequest)
+		if err != nil {
+			return err
+		}
+		for _, pr := range pulls { // before the entry leaves the queue, so recovery repeats rather than loses it
+			if _, err := issue_service.CreateIssueComment(ctx, bot, s.repo, pr.Issue, content, nil); err != nil {
+				return err
+			}
+		}
+		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, issues_model.MergeQueueRemovedLandingFailed); err != nil {
+			return err
+		}
+	}
+	s.entries = slices.DeleteFunc(s.entries, func(entry *QueueEntry) bool { return landing.Contains(entry.ID) })
+	if s.retireLanding(ctx, landing) {
+		s.landing = nil
 	}
 	addToQueue(s.repo.ID, s.branch)
 	return nil
@@ -191,6 +330,13 @@ func (s *queueState) landingPush(ctx context.Context, group []*QueueEntry, base 
 	if landing.Outcome != pull_model.MergeQueueLandingCommit {
 		return push, true, nil
 	}
+	push.Ref = landing.RefPrefix() + "landing"
+	if landing.Committed() { // its workflow may have applied it, as SubmitLanding validated it
+		for _, tag := range landing.Tags {
+			push.ExtraRefspecs = append(push.ExtraRefspecs, landing.RefPrefix()+"tags/"+tag+":"+git.TagPrefix+tag)
+		}
+		return push, true, nil
+	}
 	// the rule may have changed since the landing workflow submitted the commit
 	if s.rule.MergeQueue.LandingWorkflow == "" {
 		return nil, false, nil
@@ -201,7 +347,6 @@ func (s *queueState) landingPush(ctx context.Context, group []*QueueEntry, base 
 	if err != nil {
 		return nil, false, err
 	}
-	push.Ref = landing.RefPrefix() + "landing"
 	for _, tag := range landing.Tags {
 		if !matchesAny(tagGlobs, tag) {
 			return nil, false, nil
@@ -277,13 +422,13 @@ func SubmitLanding(ctx context.Context, doer *user_model.User, repo *repo_model.
 				return nil
 			}
 			return util.NewAlreadyExistErrorf("the landing is not waiting for a result")
-		case landing.DeadlineUnix <= timeutil.TimeStampNow():
+		case landing.DeadlineUnix <= timeutil.TimeStampNow() && !landing.Required: // a required landing waits for its run, which may have applied it
 			return util.NewInvalidArgumentErrorf("the landing workflow timed out")
 		}
 		rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, landing.BaseBranch)
 		if err != nil {
 			return err
-		} else if rule == nil || !rule.RequireMergeQueue {
+		} else if (rule == nil || !rule.RequireMergeQueue) && (!landing.Required || !opts.Skip) { // a landing commit needs the rule's patterns
 			return util.NewInvalidArgumentErrorf("the branch no longer requires a merge queue")
 		}
 		landing.Outcome, landing.ResultDigest, landing.RunAttemptID = pull_model.MergeQueueLandingSkip, digest, runAttemptID

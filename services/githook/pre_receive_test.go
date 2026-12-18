@@ -4,7 +4,9 @@
 package githook
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -34,6 +36,7 @@ func TestPreReceive(t *testing.T) {
 	t.Run("For", testPreReceiveActionsFor)
 	t.Run("CanWrite", testPreReceiveCanWriteCodePerBranch)
 	t.Run("QueuedMergeProtectsFiles", testPreReceiveQueuedMergeProtectsFiles)
+	t.Run("RequiredLanding", testPreReceiveRequiredLanding)
 }
 
 func newTestPreReceiveContext(t *testing.T, repo *repo_model.Repository, doer *user_model.User, opts private.HookOptions) *preReceiveContext {
@@ -91,6 +94,46 @@ func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
 		Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission,
 	})
 	assertUserError(t, err, http.StatusForbidden, "protected from changing file readme.md")
+}
+
+func testPreReceiveRequiredLanding(t *testing.T) {
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 5})
+	const branch = "required-landing"
+	base, candidate := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	entry := &pull_model.MergeQueueEntry{RepoID: repo.ID, PullID: pr.ID, BaseBranch: branch}
+	attempt := &actions_model.ActionRunAttempt{RepoID: repo.ID, RunID: 1, Attempt: 1, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, entry, attempt))
+	require.NoError(t, db.Insert(ctx, &pull_model.MergeQueueLanding{
+		RepoID: repo.ID, BaseBranch: branch, EntryIDs: []int64{entry.ID}, TargetBaseSHA: base, CandidateSHA: candidate,
+		Outcome: pull_model.MergeQueueLandingSkip, Attempt: 1, Required: true, Workflow: "apply.yml", RunAttemptID: attempt.ID,
+	}, &git_model.ProtectedBranch{
+		RepoID: repo.ID, RuleName: branch,
+		ProtectedBranchConfig: git_model.ProtectedBranchConfig{
+			CanPush: true, RequireMergeQueue: true, EnableBypassAllowlist: true, BypassAllowlistUserIDs: []int64{repo.OwnerID},
+			MergeQueue: git_model.MergeQueueConfig{LandingWorkflow: "renamed.yml"},
+		},
+	}))
+	pr.MergedCommitID = candidate
+	require.NoError(t, pr.UpdateCols(ctx, "merged_commit_id"))
+	defer func() {
+		pr.MergedCommitID = ""
+		require.NoError(t, pr.UpdateCols(ctx, "merged_commit_id"))
+	}()
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	push := func(pullID int64, newCommitID string) error {
+		return preReceiveBranch(newTestPreReceiveContext(t, repo, owner, private.HookOptions{UserID: owner.ID, PullRequestID: pullID}), base, newCommitID, git.RefNameFromBranch(branch))
+	}
+	locked := fmt.Sprintf("Branch %s is locked while the merge queue lands #%d", branch, pr.Index)
+	assertUserError(t, push(0, candidate), http.StatusForbidden, locked) // the owner may bypass the rule
+	assertUserError(t, push(0, git.Sha1ObjectFormat.EmptyObjectID().String()), http.StatusForbidden, locked)
+	assertUserError(t, push(pr.ID, strings.Repeat("c", 40)), http.StatusForbidden, locked)
+	assertUserError(t, push(pr.ID, candidate), http.StatusForbidden, locked) // a merge of the pull request while its run applies it
+	attempt.Status = actions_model.StatusSuccess
+	_, err := db.GetEngine(ctx).ID(attempt.ID).Cols("status").Update(attempt)
+	require.NoError(t, err)
+	assert.NoError(t, push(pr.ID, candidate)) // the queue's own push skips the rule, whose workflow was renamed since
 }
 
 func testPreReceiveActionsBranch(t *testing.T) {

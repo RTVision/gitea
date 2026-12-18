@@ -28054,6 +28054,11 @@
           "x-go-enum-desc": "ALLGREEN MergeQueueGroupingAllGreen\nHEADGREEN MergeQueueGroupingHeadGreen",
           "x-go-name": "GroupingStrategy"
         },
+        "landing_required": {
+          "description": "Whether the landing workflow must succeed: a failed landing removes its pull requests instead of landing them,\nand the queue never cancels its run",
+          "type": "boolean",
+          "x-go-name": "LandingRequired"
+        },
         "landing_tag_patterns": {
           "description": "Semicolon separated globs of tag names a landing may create",
           "type": "string",
@@ -28144,6 +28149,11 @@
           ],
           "x-go-enum-desc": "ALLGREEN MergeQueueGroupingAllGreen\nHEADGREEN MergeQueueGroupingHeadGreen",
           "x-go-name": "GroupingStrategy"
+        },
+        "landing_required": {
+          "description": "Whether the landing workflow must succeed: a failed landing removes its pull requests instead of landing them,\nand the queue never cancels its run",
+          "type": "boolean",
+          "x-go-name": "LandingRequired"
         },
         "landing_tag_patterns": {
           "description": "Semicolon separated globs of tag names a landing may create",

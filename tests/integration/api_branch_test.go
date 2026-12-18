@@ -389,6 +389,13 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
 		MergeQueue: &api.BranchProtectionMergeQueueOption{CheckResponseTimeoutMinutes: new(0)},
 	}, http.StatusUnprocessableEntity)
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{LandingRequired: new(true)}, // without a landing workflow
+	}, http.StatusUnprocessableEntity)
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{LandingRequired: new(true), LandingWorkflow: new("apply.yml"), TestNeutralFilePatterns: new("discovery.md")},
+	}, http.StatusOK)
+	assert.True(t, testAPIGetBranchProtection(t, "master", http.StatusOK).MergeQueue.LandingRequired)
 
 	// disable status checks, clear the list of required checks
 	testAPIEditBranchProtection(t, "master", &api.BranchProtection{

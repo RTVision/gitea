@@ -201,6 +201,7 @@ type ProtectBranchForm struct {
 	MergeQueueLandingWorkflow              string
 	MergeQueueLandingTagPatterns           string
 	MergeQueueLandingTimeoutMinutes        int
+	MergeQueueLandingRequired              bool
 	MergeQueueBackMergeBranchPatterns      string
 }
 

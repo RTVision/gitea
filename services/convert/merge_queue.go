@@ -25,6 +25,7 @@ var mergeQueueRemovalReasons = map[issues_model.MergeQueueRemovalReason]string{
 	issues_model.MergeQueueRemovedAlreadyMerged: "ALREADY_MERGED",
 	issues_model.MergeQueueRemovedChecksFailed:  "CI_FAILURE",
 	issues_model.MergeQueueRemovedChecksTimeout: "CI_TIMEOUT",
+	issues_model.MergeQueueRemovedLandingFailed: "CI_FAILURE",
 	issues_model.MergeQueueRemovedConflict:      "MERGE_CONFLICT",
 	issues_model.MergeQueueRemovedNotMergeable:  "BRANCH_PROTECTIONS",
 	issues_model.MergeQueueRemovedBaseDeleted:   "QUEUE_CLEARED",

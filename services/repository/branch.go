@@ -496,6 +496,9 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, from); err != nil {
 		return "", err
 	}
+	if err := pull_model.CheckBranchNotLanding(ctx, repo.ID, from); err != nil {
+		return "", err
+	}
 
 	for _, branch := range []string{from, to} {
 		if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, git.RefNameFromBranch(branch)); err != nil || owned {
@@ -659,6 +662,9 @@ func CanDeleteBranchWithPermission(ctx context.Context, repo *repo_model.Reposit
 		return util.NewPermissionDeniedErrorf("permission denied to access repo %d unit %s", repo.ID, unit.TypeCode.LogString())
 	}
 	if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
+		return err
+	}
+	if err := pull_model.CheckBranchNotLanding(ctx, repo.ID, branchName); err != nil {
 		return err
 	}
 

@@ -1311,6 +1311,7 @@ const (
 	MergeQueueRemovedBaseChanged   MergeQueueRemovalReason = "base_changed"
 	MergeQueueRemovedBaseDeleted   MergeQueueRemovalReason = "base_deleted"
 	MergeQueueRemovedCleared       MergeQueueRemovalReason = "queue_cleared"
+	MergeQueueRemovedLandingFailed MergeQueueRemovalReason = "landing_failed"
 )
 
 // GetLatestIssueCommentByType returns the issue's newest comment of the type, nil if there is none.
@@ -1325,7 +1326,7 @@ func GetLatestIssueCommentByType(ctx context.Context, issueID int64, tp CommentT
 
 // NotifiesAuthor reports whether the queue removed the pull request on its own, so its author and enqueuer hear why.
 func (r MergeQueueRemovalReason) NotifiesAuthor() bool {
-	return slices.Contains([]MergeQueueRemovalReason{MergeQueueRemovedChecksFailed, MergeQueueRemovedChecksTimeout, MergeQueueRemovedConflict, MergeQueueRemovedNotMergeable}, r)
+	return slices.Contains([]MergeQueueRemovalReason{MergeQueueRemovedChecksFailed, MergeQueueRemovedChecksTimeout, MergeQueueRemovedConflict, MergeQueueRemovedNotMergeable, MergeQueueRemovedLandingFailed}, r)
 }
 
 // RemapExternalUser ExternalUserRemappable interface

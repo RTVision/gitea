@@ -104,6 +104,7 @@ type MergeQueueConfig struct {
 	LandingWorkflow              string                     `json:"landing_workflow,omitzero"`
 	LandingTagPatterns           string                     `json:"landing_tag_patterns,omitzero"`
 	LandingTimeoutMinutes        int                        `json:"landing_timeout_minutes,omitzero"`
+	LandingRequired              bool                       `json:"landing_required,omitzero"`
 	BackMergeBranchPatterns      string                     `json:"back_merge_branch_patterns,omitzero"`
 }
 
@@ -232,6 +233,8 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 		return util.NewInvalidArgumentErrorf("a landing workflow requires test-neutral file patterns, the only files a landing commit may change")
 	case cfg.LandingWorkflow != "" && (strings.ContainsAny(cfg.LandingWorkflow, "/\\") || !(strings.HasSuffix(cfg.LandingWorkflow, ".yml") || strings.HasSuffix(cfg.LandingWorkflow, ".yaml"))):
 		return util.NewInvalidArgumentErrorf("the landing workflow must be a workflow file name like version.yml")
+	case cfg.LandingRequired && cfg.LandingWorkflow == "":
+		return util.NewInvalidArgumentErrorf("a required landing needs a landing workflow")
 	case outOfRange(cfg.LandingTimeoutMinutes, 0, 360):
 		return util.NewInvalidArgumentErrorf("merge queue landing timeout must be between 0 and 360 minutes, where 0 uses the default")
 	}

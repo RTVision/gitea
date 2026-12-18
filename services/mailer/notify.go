@@ -144,6 +144,7 @@ var mergeQueueRemovalMailText = map[issues_model.MergeQueueRemovalReason]string{
 	issues_model.MergeQueueRemovedChecksTimeout: "required checks didn't report on its merge group in time",
 	issues_model.MergeQueueRemovedConflict:      "the queue ran into a merge conflict while building its merge group",
 	issues_model.MergeQueueRemovedNotMergeable:  "the queue could no longer merge it",
+	issues_model.MergeQueueRemovedLandingFailed: "its required landing workflow failed",
 }
 
 func (m *mailNotifier) PullRequestMergeQueueChanged(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, action api.HookIssueAction, reason issues_model.MergeQueueRemovalReason) {
