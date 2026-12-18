@@ -36,6 +36,7 @@ import (
 	git_service "gitea.dev/services/git"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
+	websocket_service "gitea.dev/services/websocket"
 
 	"xorm.io/builder"
 )
@@ -710,6 +711,7 @@ func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
 	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), headCommitID); err != nil {
 		return err
 	}
+	websocket_service.PublishPullHead(pr.ID)
 	stack, err := issues_model.GetPullRequestStack(ctx, pr.ID)
 	if err != nil {
 		return err
@@ -761,6 +763,7 @@ func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err er
 	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), pr.HeadCommitID); err != nil {
 		return fmt.Errorf("unable to update ref %s for base repo %s, err: %w", pr.GetGitHeadRefName(), pr.BaseRepo.FullName(), err)
 	}
+	websocket_service.PublishPullHead(pr.ID)
 	return syncCommitDivergence(ctx, pr)
 }
 

@@ -27,7 +27,7 @@ func TestPreReceiveStackBranchDeletion(t *testing.T) {
 		t.Run(branch, func(t *testing.T) {
 			ctx := &preReceiveContext{
 				Context:                t.Context(),
-				PreReceiveOptions:      &PreReceiveOptions{Repo: repo},
+				ReceiveOptions:         &ReceiveOptions{Repo: repo},
 				canWriteCodeUnitCached: new(true),
 			}
 			err := preReceiveBranch(ctx, "1111111111111111111111111111111111111111", git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String(), git.RefNameFromBranch(branch))
