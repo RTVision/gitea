@@ -103,3 +103,29 @@ func GetOpenStackLayerByBranch(ctx context.Context, repoID int64, branch string)
 	layer.IsTop = !above
 	return layer, err
 }
+
+// ResolveStackRootBranch follows open layer heads within the stack's repository.
+func ResolveStackRootBranch(ctx context.Context, stack *PullRequestStack) (string, error) {
+	branch := stack.TrunkBranch
+	seen := map[int64]bool{stack.ID: true}
+	for {
+		var parent PullRequestStack
+		found, err := db.GetEngine(ctx).Table("pull_request_stack").
+			Join("INNER", "stack_branch_claim", "stack_branch_claim.stack_id = pull_request_stack.id").
+			Join("INNER", "pull_request", "pull_request.id = stack_branch_claim.pull_request_id").
+			Join("INNER", "issue", "issue.id = pull_request.issue_id").
+			Where("stack_branch_claim.branch_key = ?", StackBranchKey(stack.RepoID, branch)).
+			And("pull_request_stack.repo_id = ? AND pull_request_stack.state = ?", stack.RepoID, StackStateOpen).
+			And("pull_request.has_merged = ? AND issue.is_closed = ?", false, false).
+			Select("pull_request_stack.id, pull_request_stack.trunk_branch").
+			Get(&parent)
+		if err != nil || !found {
+			return branch, err
+		}
+		if seen[parent.ID] {
+			return stack.TrunkBranch, nil // a cycle has no outer trunk
+		}
+		seen[parent.ID] = true
+		branch = parent.TrunkBranch
+	}
+}

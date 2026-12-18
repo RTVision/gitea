@@ -96,10 +96,13 @@ Selecting all rows skips layers of collapsed stacks.
 Choose **Flat** to list every pull request with a stack badge instead; the choice
 is remembered per user.
 
-Append additional pull requests whose bases continue the chain. To add a layer
-in the middle, branch from the layer below, open a pull request targeting that
-layer's branch, and choose **Insert pull request** on the stack page. It goes
-directly above the branch it targets, or at the bottom when it targets the
+Append pull requests to the existing stack when they should land on the same
+trunk. Each diff still compares against the preceding layer. Starting a separate
+stack on the top layer makes that branch the new landing target.
+
+To insert a layer, branch from the layer below and open a pull request targeting
+that branch. Choose **Insert pull request** on the stack page. The new layer
+goes directly above the branch it targets, or at the bottom when it targets the
 trunk; the layer that was there is retargeted onto it. The stack page offers
 pull requests on the trunk only when they share commits with the bottom layer.
 The stack keeps its number and history. In merge mode, **Update stack** then
@@ -254,9 +257,16 @@ endpoint does not push branches or guess old replay boundaries.
 Pull request payloads include `stack.number`, `stack.repository`, `stack.size`,
 `stack.position` and `stack.base.repository`/`stack.base.ref`/`stack.base.sha`.
 The ordinary `base` fields describe the immediate parent. Actions branch filters
-use the stack trunk, and path filters use the layer diff. Actions loads
-repository-level `pull_request_target` workflows from the default branch. For a
-stack on `release` in a repository whose default branch is `main`, put the
+and OIDC claims use the stack's own trunk. Path filters use the layer diff.
+
+For nested stacks, Actions `base_ref` follows open parent layers in the same
+repository to the outermost trunk when the run starts. For example, if one
+stack targets `feature/api` and that branch is a layer in a stack targeting
+`develop`, `base_ref` is `develop`. Use `gitea.event.pull_request.stack.base.ref`
+for the actual landing branch (`feature/api`). Reruns keep the recorded value.
+
+Actions loads repository-level `pull_request_target` workflows from the default
+branch. For a stack on `release` in a repository whose default is `main`, put the
 workflow on `main` and use `release` in its branch filter. Fork layers remain
 untrusted inputs when workflows run in the stack repository.
 

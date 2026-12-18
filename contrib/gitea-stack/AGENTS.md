@@ -1,5 +1,10 @@
 # gitea-stack agent guide
 
+When extending a chain, check the parent PR's stack first. For the same landing
+target, adopt the existing open layers on their original trunk and append the
+new layers. A separate stack lands on the top branch even when Actions
+`base_ref` resolves to the outer trunk. Appending keeps each diff relative to its parent.
+
 Use explicit selectors and inspect before mutating:
 
 1. Run `gitea-stack status` and `gitea-stack sync` before server mutations.

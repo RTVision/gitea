@@ -113,6 +113,66 @@ func TestWorkflowMatchPayloadUsesStackTrunkWithoutChangingEvent(t *testing.T) {
 	assert.Equal(t, "parent-sha", payload.PullRequest.Base.Sha)
 }
 
+func TestNestedStackWorkflowContext(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	addStack := func(pullID int64, head, trunk string) *issues_model.PullRequestStack {
+		stack := &issues_model.PullRequestStack{RepoID: repo.ID, TrunkBranch: trunk, State: issues_model.StackStateOpen}
+		require.NoError(t, db.Insert(ctx, stack))
+		require.NoError(t, db.Insert(ctx, &issues_model.StackBranchClaim{StackID: stack.ID, PullRequestID: pullID, BranchKey: issues_model.StackBranchKey(repo.ID, head)}))
+		return stack
+	}
+	lower := addStack(2, "branch2", "develop")
+	addStack(5, "pr-to-update", "branch2")
+	top := &issues_model.PullRequest{HeadRepoID: repo.ID, BaseRepoID: repo.ID, HeadBranch: "top", BaseBranch: "previous"}
+	require.NoError(t, db.Insert(ctx, top))
+	upper := addStack(top.ID, top.HeadBranch, "pr-to-update")
+	payload := &api.PullRequestPayload{PullRequest: &api.PullRequest{
+		Base: &api.PRBranchInfo{Ref: "previous", Sha: "previous-sha"},
+		Head: &api.PRBranchInfo{Ref: "top", Sha: "top-sha"},
+		Stack: &api.PullRequestStackRef{Number: upper.ID, Base: &api.PullRequestStackBase{
+			Ref: upper.TrunkBranch, Sha: "trunk-sha", Repository: &api.Repository{ID: repo.ID},
+		}},
+	}}
+	input := newNotifyInput(repo, &user_model.User{Name: "user"}, webhook_module.HookEventPullRequestSync).
+		WithPullRequest(top).WithPayload(payload)
+	require.NoError(t, input.prepareStackWorkflow(ctx))
+	encoded, err := input.EncodedPayload()
+	require.NoError(t, err)
+	run := &actions_model.ActionRun{
+		Repo: repo, RepoID: repo.ID, TriggerUser: input.Doer, Event: input.Event,
+		EventPayload: encoded, TriggerEvent: actions_module.GithubEventPullRequestTarget,
+		WorkflowRef: "refs/heads/main", WorkflowCommitSHA: "trusted-sha",
+	}
+	_, err = db.GetEngine(ctx).ID(lower.ID).Cols("trunk_branch").Update(&issues_model.PullRequestStack{TrunkBranch: "pr-to-update"})
+	require.NoError(t, err)
+	root, err := issues_model.ResolveStackRootBranch(ctx, upper)
+	require.NoError(t, err)
+	assert.Equal(t, upper.TrunkBranch, root, "a cycle must not select an arbitrary ancestor")
+	_, err = db.GetEngine(ctx).ID(lower.ID).Cols("state").Update(&issues_model.PullRequestStack{State: issues_model.StackStateComplete})
+	require.NoError(t, err)
+	root, err = issues_model.ResolveStackRootBranch(ctx, upper)
+	require.NoError(t, err)
+	assert.Equal(t, "branch2", root)
+
+	gitCtx := GenerateGiteaContext(ctx, run, nil, nil)
+	assert.Equal(t, "develop", gitCtx["base_ref"])
+	assert.Equal(t, "refs/heads/main", gitCtx["ref"])
+	assert.Equal(t, "trusted-sha", gitCtx["sha"])
+	assert.NotContains(t, gitCtx["event"], "stack_root_ref")
+	base, _, _, _ := runRefs(run)
+	assert.Equal(t, upper.TrunkBranch, base)
+	event, err := run.GetPullRequestEventPayload()
+	require.NoError(t, err)
+	assert.Equal(t, "previous", event.PullRequest.Base.Ref)
+	assert.Equal(t, "previous-sha", event.PullRequest.Base.Sha)
+	assert.Equal(t, upper.TrunkBranch, event.PullRequest.Stack.Base.Ref)
+	matched, ok := workflowMatchPayload(event).(*api.PullRequestPayload)
+	require.True(t, ok)
+	assert.Equal(t, upper.TrunkBranch, matched.PullRequest.Base.Ref)
+}
+
 func TestValidateStackWorkflowPayloadFailsClosed(t *testing.T) {
 	stack := &issues_model.PullRequestStack{RepoID: 1, TrunkBranch: "release"}
 	payload := &api.PullRequestPayload{PullRequest: &api.PullRequest{Stack: &api.PullRequestStackRef{Base: &api.PullRequestStackBase{Ref: "release", Sha: "trunk-sha"}}}}
