@@ -41,6 +41,10 @@ func GenerateGiteaContext(ctx context.Context, run *actions_model.ActionRun, att
 	_ = json.Unmarshal([]byte(run.EventPayload), &event)
 
 	baseRef, headRef, ref, sha := runRefs(run)
+	if root, ok := event["stack_root_ref"].(string); ok && root != "" && (run.Event.IsPullRequest() || run.Event.IsPullRequestReview()) {
+		baseRef = root
+		delete(event, "stack_root_ref")
+	}
 
 	refName := git.RefName(ref)
 	refType := refName.RefType()
@@ -135,7 +139,7 @@ func GenerateGiteaContext(ctx context.Context, run *actions_model.ActionRun, att
 	return gitContext
 }
 
-// runRefs returns the run's `github.base_ref`, `github.head_ref`, `github.ref` and `github.sha`, never the PR head for pull_request_target.
+// runRefs keeps the landing branch and trusted workflow ref separate from the outer stack trunk.
 func runRefs(run *actions_model.ActionRun) (baseRef, headRef, ref, sha string) {
 	if run.TriggerEvent != actions_module.GithubEventPullRequestTarget {
 		ref, sha = run.Ref, run.CommitSHA

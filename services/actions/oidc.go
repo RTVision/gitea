@@ -158,7 +158,8 @@ func createOIDCClaims(ctx context.Context, job *actions_model.ActionRunJob, audi
 		value, _ := gitCtx[key].(string)
 		return value
 	}
-	ref := contextString("ref")
+	// Identity claims describe the actual landing branch, even for nested stacks.
+	baseRef, _, ref, _ := runRefs(run)
 
 	rootWorkflow, workflowName, err := runWorkflowFile(ctx, run, ref)
 	if err != nil {
@@ -211,7 +212,7 @@ func createOIDCClaims(ctx context.Context, job *actions_model.ActionRunJob, audi
 		RefType:              contextString("ref_type"),
 		RefProtected:         strconv.FormatBool(gitCtx["ref_protected"] == true),
 		SHA:                  contextString("sha"),
-		BaseRef:              contextString("base_ref"),
+		BaseRef:              baseRef,
 		HeadRef:              contextString("head_ref"),
 		Workflow:             workflowName,
 		WorkflowRef:          rootWorkflow.String(),

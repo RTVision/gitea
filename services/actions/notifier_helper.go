@@ -73,6 +73,7 @@ type notifyInput struct {
 	Payload     api.Payloader
 	PullRequest *issues_model.PullRequest
 
+	stackRootRef   string
 	encodedPayload string // cached by EncodedPayload
 	mergeCommitID  string
 }
@@ -153,10 +154,39 @@ func (input *notifyInput) WithPullRequest(pr *issues_model.PullRequest) *notifyI
 	return input
 }
 
+func (input *notifyInput) prepareStackWorkflow(ctx context.Context) error {
+	stack, err := issues_model.GetPullRequestStack(ctx, input.PullRequest.ID)
+	if err != nil {
+		return fmt.Errorf("resolve pull request stack: %w", err)
+	}
+	if err := validateStackWorkflowPayload(stack, input.Payload); err != nil {
+		return err
+	}
+	if _, ok := input.Payload.(*api.PullRequestPayload); !ok || stack == nil || stack.State != issues_model.StackStateOpen || stack.RepoID != input.Repo.ID {
+		return nil
+	}
+	root, err := issues_model.ResolveStackRootBranch(ctx, stack)
+	if err != nil {
+		return fmt.Errorf("resolve stack root branch: %w", err)
+	}
+	if root != stack.TrunkBranch {
+		input.stackRootRef = root
+	}
+	return nil
+}
+
 // EncodedPayload marshals Payload once, as one event can start repo, scheduled and scoped workflows
 func (input *notifyInput) EncodedPayload() (string, error) {
 	if input.encodedPayload == "" {
-		p, err := json.Marshal(input.Payload)
+		var payload any = input.Payload
+		if pull, ok := input.Payload.(*api.PullRequestPayload); ok && input.stackRootRef != "" {
+			// Snapshot ancestry once so retries keep the original workflow context.
+			payload = struct {
+				*api.PullRequestPayload
+				StackRootRef string `json:"stack_root_ref"`
+			}{pull, input.stackRootRef}
+		}
+		p, err := json.Marshal(payload)
 		if err != nil {
 			return "", fmt.Errorf("EncodedPayload: %w", err)
 		}
@@ -194,11 +224,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 		return nil
 	}
 	if input.PullRequest != nil {
-		stack, err := issues_model.GetPullRequestStack(ctx, input.PullRequest.ID)
-		if err != nil {
-			return fmt.Errorf("resolve pull request stack: %w", err)
-		}
-		if err := validateStackWorkflowPayload(stack, input.Payload); err != nil {
+		if err := input.prepareStackWorkflow(ctx); err != nil {
 			return err
 		}
 	}

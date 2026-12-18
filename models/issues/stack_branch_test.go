@@ -48,3 +48,28 @@ func TestStackBranchMutationGuard(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, stack.ID, history.ID)
 }
+
+func TestResolveStackRootBranchMirror(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	require.NotEqual(t, pr.BaseRepoID, pr.HeadRepoID)
+	parent := &issues_model.PullRequestStack{RepoID: pr.BaseRepoID, TrunkBranch: "release", State: issues_model.StackStateOpen}
+	require.NoError(t, db.Insert(ctx, parent))
+	require.NoError(t, db.Insert(ctx, &issues_model.StackBranchClaim{StackID: parent.ID, PullRequestID: pr.ID, BranchKey: issues_model.StackBranchKey(pr.HeadRepoID, pr.HeadBranch)}))
+	entry := &issues_model.StackEntry{StackID: parent.ID, PullRequestID: pr.ID, Position: 1, MirrorBranch: "stack/pr-1"}
+	require.NoError(t, db.Insert(ctx, entry))
+
+	check := func(repoID int64, trunk, want string) {
+		t.Helper()
+		root, err := issues_model.ResolveStackRootBranch(ctx, &issues_model.PullRequestStack{RepoID: repoID, TrunkBranch: trunk})
+		require.NoError(t, err)
+		require.Equal(t, want, root)
+	}
+	check(parent.RepoID, entry.MirrorBranch, parent.TrunkBranch)
+	check(parent.RepoID, pr.HeadBranch, pr.HeadBranch)
+	check(pr.HeadRepoID, entry.MirrorBranch, entry.MirrorBranch)
+	_, err := db.GetEngine(ctx).ID(pr.IssueID).Cols("is_closed").Update(&issues_model.Issue{IsClosed: true})
+	require.NoError(t, err)
+	check(parent.RepoID, entry.MirrorBranch, entry.MirrorBranch)
+}
