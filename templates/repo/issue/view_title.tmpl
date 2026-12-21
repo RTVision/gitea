@@ -39,21 +39,7 @@
 	</form>
 	{{end}}
 	<div class="issue-title-meta flex-text-block">
-		{{if .HasMerged}}
-			<div class="ui purple label issue-state-label">{{svg "octicon-git-merge" 16 "tw-mr-1"}} {{if eq .Issue.PullRequest.Status 3}}{{ctx.Locale.Tr "repo.pulls.manually_merged"}}{{else}}{{ctx.Locale.Tr "repo.pulls.merged"}}{{end}}</div>
-		{{else if .Issue.IsClosed}}
-			<div class="ui red label issue-state-label">{{svg (Iif .Issue.IsPull "octicon-git-pull-request-closed" "octicon-issue-closed")}} {{ctx.Locale.Tr "repo.issues.closed_title"}}</div>
-		{{else if .Issue.IsPull}}
-			{{if .IsPullQueued}}
-				<div class="ui yellow label issue-state-label">{{svg "octicon-git-merge-queue"}} {{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}</div>
-			{{else if .IsPullWorkInProgress}}
-				<div class="ui grey label issue-state-label">{{svg "octicon-git-pull-request-draft"}} {{ctx.Locale.Tr "repo.issues.draft_title"}}</div>
-			{{else}}
-				<div class="ui green label issue-state-label">{{svg "octicon-git-pull-request"}} {{ctx.Locale.Tr "repo.issues.open_title"}}</div>
-			{{end}}
-		{{else}}
-			<div class="ui green label issue-state-label">{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "repo.issues.open_title"}}</div>
-		{{end}}
+		{{template "shared/issueicon" (dict "Issue" .Issue "AsLabel" true)}}
 		{{with .PullStackHeader}}
 			<div class="ui basic buttons stack-nav tw-m-0">
 				{{template "repo/stack/nav_button" dict "Entry" .Below "RepoID" $.Repository.ID "Icon" "octicon-chevron-left" "LocaleKey" "repo.pulls.stack_layer_below"}}
@@ -63,7 +49,7 @@
 					<div class="menu stack-menu stack-layer-list flex-items-menu items-width-limit">
 						{{range $_, $entry := .TopDownEntries}}
 							<a class="item stack-layer{{if eq .Pull.ID $.Issue.PullRequest.ID}} active{{end}}" href="{{.Pull.Issue.Link}}" {{if eq .Pull.ID $.Issue.PullRequest.ID}}aria-current="page"{{end}}>
-								<span class="tw-self-start">{{template "shared/issueicon" .Pull.Issue}}</span>
+								<span class="tw-self-start">{{template "shared/issueicon" (dict "Issue" .Pull.Issue)}}</span>
 								<div class="tw-min-w-0">
 									<span class="gt-ellipsis tw-block">{{if ne .Pull.BaseRepoID $.Repository.ID}}{{.Pull.Issue.Repo.FullName}}{{end}}#{{.Pull.Index}} {{.Pull.Issue.Title}}</span>
 									{{template "repo/stack/entry_status" .}}
@@ -119,7 +105,7 @@
 							{{ctx.Locale.Tr "repo.pulls.title_desc" .NumCommits $headHref $baseHref}}
 						</span>
 					{{end}}
-					{{if and (not .IsPullQueued) (.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+					{{if and (not (.Issue.PullRequest.InMergeQueue ctx)) (.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 					<div id="pull-desc-editor" class="tw-hidden flex-text-block tw-flex-wrap" data-target-update-url="{{$.RepoLink}}/pull/{{.Issue.Index}}/target_branch">
 						{{$pr := .Issue.PullRequest}}
 						{{$baseBranch := $pr.BaseBranch}}

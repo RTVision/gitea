@@ -79,7 +79,7 @@ func (s *queueState) prepareLanding(ctx context.Context, group []*QueueEntry, ba
 	}
 	if reason != "" { // the entry fails on what would land, as a fresh build on base would
 		log.Info("Merge queue rebuild of %-v on %s failed: %s", group[failedAt].PullRequest, base, reason)
-		return s.dropEntry(ctx, failedAt, reason)
+		return s.dropEntry(ctx, failedAt, reason, "")
 	}
 	if err := s.invalidateFrom(ctx, 0); err != nil {
 		return err

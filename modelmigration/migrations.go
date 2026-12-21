@@ -468,6 +468,11 @@ func prepareMigrationTasks() []*migration {
 		newMigration(390, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
 		newMigration(391, "Delete unused ActivityPub key pairs from user settings", v29.DeleteActivityPubKeyPairs),
 		newMigration(392, "Add required to pull_merge_queue_landing", v29.AddRequiredToMergeQueueLanding),
+		newMigration(393, "Add use_owner_ssh_key column to mirror and push_mirror", v29.AddUseOwnerSSHKeyToMirrors),
+		newMigration(394, "Move latest_release_id into the releases unit config", v29.MoveLatestReleaseIDToReleasesUnit),
+		newMigration(395, "Add delete_branch_after_merge column to pull_merge_queue_entry", v29.AddDeleteBranchAfterMergeToPullMergeQueueEntry),
+		newMigration(396, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
+		newMigration(397, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
 	}
 	return preparedMigrations
 }

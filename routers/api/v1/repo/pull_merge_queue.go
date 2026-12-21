@@ -128,7 +128,12 @@ func AddPullRequestToMergeQueue(ctx *context.APIContext) {
 	if !checkPullMergeable(ctx, pr, pull_service.MergeCheckTypeGeneral, pull_service.MergeQueueMethod(pb, pr), false) {
 		return
 	}
-	entry, added, err := mergequeue.Enqueue(ctx, ctx.Doer, pr, form.Jump, form.HeadCommitID)
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, nil, ctx.Repo.Repository, pr)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	entry, added, err := mergequeue.Enqueue(ctx, ctx.Doer, pr, form.Jump, form.HeadCommitID, deleteBranchAfterMerge)
 	if err != nil {
 		writeMergeError(ctx, err)
 		return

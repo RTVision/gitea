@@ -340,6 +340,14 @@ type pullMergeBoxData struct {
 	WorkInProgressSection *pullMergeBoxSection
 }
 
+// MergeFailureMessage is hook output, shown only to those who could merge
+func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
+	if !d.hasPermToMerge || comment.CommentMetaData == nil {
+		return ""
+	}
+	return comment.CommentMetaData.MergeFailureMessage
+}
+
 func (d *pullMergeBoxData) addOverridableBlocker(info template.HTML) {
 	d.hasOverridableBlockers = true
 	d.mergeBlockers = append(d.mergeBlockers, info)
@@ -523,13 +531,13 @@ func getViewPullHeadBranchCommitID(ctx *context.Context, pull *issues_model.Pull
 		if pull.HeadRepo == nil {
 			return "", util.ErrNotExist
 		}
-		headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, pull.HeadRepo)
+		headGitRepo, err := git.RepositoryFromRequestContext(ctx, pull.HeadRepo)
 		if err != nil {
 			return "", err
 		}
 		return headGitRepo.GetRefCommitID(ctx, git.RefNameFromBranch(pull.HeadBranch).String())
 	case issues_model.PullRequestFlowAGit:
-		baseGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, pull.BaseRepo)
+		baseGitRepo, err := git.RepositoryFromRequestContext(ctx, pull.BaseRepo)
 		if err != nil {
 			return "", err
 		}
@@ -583,7 +591,6 @@ func (prInfo *pullRequestViewInfo) prepareViewOpenPullInfo(ctx *context.Context)
 		ctx.Data["IsPullWorkInProgress"] = prInfo.workInProgressPrefix != ""
 		ctx.Data["WorkInProgressPrefix"] = prInfo.workInProgressPrefix
 	}
-	ctx.Data["IsPullQueued"] = prInfo.queueEntry != nil
 }
 
 func createRequiredContextMatcher(requiredContext string) func(string) bool {
@@ -1128,7 +1135,7 @@ func MergePullRequest(ctx *context.Context) {
 		case errors.Is(err, pull_service.ErrDependenciesLeft):
 			ctx.JSONError(ctx.Tr("repo.issues.dependency.pr_close_blocked"))
 		default:
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 
 		return
@@ -1176,11 +1183,15 @@ func MergePullRequest(ctx *context.Context) {
 
 	if form.MergeWhenChecksSucceed {
 		// schedule auto merge
-		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
 			ctx.JSONError(ctx.Tr("repo.pulls.auto_merge_already_enabled"))
 			return
 		} else if errors.Is(err, automerge.ErrStackAutoMergeUnsupported) {
 			ctx.Flash.Error(err.Error())
+			ctx.JSONRedirect(issue.Link())
+			return
+		} else if pull_service.IsErrSHADoesNotMatch(err) {
+			ctx.Flash.Error(ctx.Tr("repo.pulls.head_out_of_date"))
 			ctx.JSONRedirect(issue.Link())
 			return
 		} else if err != nil {
@@ -1194,7 +1205,7 @@ func MergePullRequest(ctx *context.Context) {
 		}
 	}
 
-	queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge)
+	queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge, deleteBranchAfterMerge)
 	if queued {
 		ctx.Flash.Success(ctx.Tr("repo.pulls.merge_queue.added"))
 		ctx.JSONRedirect(issue.Link())
@@ -1263,7 +1274,7 @@ func MergePullRequest(ctx *context.Context) {
 			}
 			ctx.JSONRedirect(issue.Link())
 		} else {
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 		return
 	}

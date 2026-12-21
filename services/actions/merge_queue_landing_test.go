@@ -34,7 +34,7 @@ on: {merge_group: {types: [landing_requested], paths: [candidate.txt]}}
 jobs: {` + job + `: {runs-on: linux, steps: [{run: echo done}]}}
 `
 	}
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{
 		{Ref: baseRef, Files: []git.FastImportFile{
 			{Path: ".gitea/workflows/version.yml", Content: workflow("version")},
 			{Path: ".gitea/workflows/queue.yml", Content: "on: merge_group\njobs: {check: {runs-on: linux, steps: [{run: echo done}]}}\n"},

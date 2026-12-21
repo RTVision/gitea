@@ -191,12 +191,12 @@ func mergeStackLayerCandidate(mergeCtx *mergeContext, head, lowerHead string, st
 			return "", "", err
 		}
 	}
-	targetRepo, closer, err := git.RepositoryFromContextOrOpen(mergeCtx, mergeCtx.target.Repo)
+	targetRepo, err := git.OpenRepositoryFromContext(mergeCtx, mergeCtx.target.Repo)
 	if err != nil {
 		return "", "", err
 	}
 	message, body, err := GetDefaultMergeMessage(mergeCtx, targetRepo, mergeCtx.pr, style, mergeCtx.target)
-	closer.Close()
+	targetRepo.Close()
 	if err != nil {
 		return "", "", err
 	}

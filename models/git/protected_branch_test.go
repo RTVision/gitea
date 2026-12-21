@@ -488,11 +488,22 @@ func TestMergeQueueTestNeutralFileGlobs(t *testing.T) {
 
 func TestSetMergeQueueLandingRequired(t *testing.T) {
 	prConfig := &repo_model.PullRequestsConfig{AllowMerge: true}
-	cfg := DefaultMergeQueueConfig()
+	cfg := DefaultMergeQueueConfig(prConfig)
 	cfg.LandingRequired = true
 	pb := &ProtectedBranch{}
 	assert.ErrorContains(t, pb.SetMergeQueue(true, cfg, prConfig), "a required landing needs a landing workflow")
 	cfg.LandingWorkflow, cfg.TestNeutralFilePatterns = "apply.yml", "discovery.md"
 	require.NoError(t, pb.SetMergeQueue(true, cfg, prConfig))
 	assert.True(t, pb.MergeQueue.LandingRequired)
+}
+
+func TestDefaultMergeQueueMethod(t *testing.T) {
+	allowAll := repo_model.PullRequestsConfig{AllowMerge: true, AllowRebase: true, AllowRebaseMerge: true, AllowSquash: true, AllowFastForwardOnly: true}
+	repoDefault, unsupportedDefault, disallowedDefault := allowAll, allowAll, allowAll
+	repoDefault.DefaultMergeStyle = repo_model.MergeStyleSquash
+	unsupportedDefault.DefaultMergeStyle = repo_model.MergeStyleFastForwardOnly
+	disallowedDefault.DefaultMergeStyle, disallowedDefault.AllowMerge = repo_model.MergeStyleMerge, false
+	assert.Equal(t, repo_model.MergeStyleSquash, DefaultMergeQueueConfig(&repoDefault).MergeMethod)
+	assert.Equal(t, repo_model.MergeStyleMerge, DefaultMergeQueueConfig(&unsupportedDefault).MergeMethod)
+	assert.Equal(t, repo_model.MergeStyleRebase, DefaultMergeQueueConfig(&disallowedDefault).MergeMethod)
 }

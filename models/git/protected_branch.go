@@ -173,9 +173,21 @@ func (c MergeQueueConfig) IsBackMergeBranch(branch string) bool {
 	return slices.ContainsFunc(globs, func(g glob.Glob) bool { return g.Match(branch) })
 }
 
-func DefaultMergeQueueConfig() MergeQueueConfig {
+var MergeQueueMethods = []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash}
+
+// defaultMergeQueueMethod picks the method the pull request merge box preselects
+func defaultMergeQueueMethod(prConfig *repo_model.PullRequestsConfig) repo_model.MergeStyle {
+	for _, style := range append([]repo_model.MergeStyle{prConfig.DefaultMergeStyle}, MergeQueueMethods...) {
+		if slices.Contains(MergeQueueMethods, style) && prConfig.IsMergeStyleAllowed(style) {
+			return style
+		}
+	}
+	return repo_model.MergeStyleMerge
+}
+
+func DefaultMergeQueueConfig(prConfig *repo_model.PullRequestsConfig) MergeQueueConfig {
 	return MergeQueueConfig{
-		MergeMethod:                  repo_model.MergeStyleMerge,
+		MergeMethod:                  defaultMergeQueueMethod(prConfig),
 		MaxEntriesToBuild:            5,
 		MinEntriesToMerge:            1,
 		MaxEntriesToMerge:            5,
@@ -185,8 +197,8 @@ func DefaultMergeQueueConfig() MergeQueueConfig {
 	}
 }
 
-func (c MergeQueueConfig) WithDefaults() MergeQueueConfig {
-	return util.IfZero(c, DefaultMergeQueueConfig())
+func (c MergeQueueConfig) WithDefaults(prConfig *repo_model.PullRequestsConfig) MergeQueueConfig {
+	return util.IfZero(c, DefaultMergeQueueConfig(prConfig))
 }
 
 var (
@@ -199,7 +211,7 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 	switch {
 	case require && !prConfig.IsMergeStyleAllowed(cfg.MergeMethod):
 		return ErrMergeQueueMethodNotAllowed
-	case !slices.Contains([]repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash}, cfg.MergeMethod):
+	case !slices.Contains(MergeQueueMethods, cfg.MergeMethod):
 		return util.NewInvalidArgumentErrorf("merge queue merge method %q is not supported", cfg.MergeMethod)
 	case outOfRange(cfg.MaxEntriesToBuild, 0, 100):
 		return util.NewInvalidArgumentErrorf("merge queue build concurrency must be between 0 and 100")

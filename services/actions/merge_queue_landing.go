@@ -35,11 +35,11 @@ func DispatchMergeQueueLanding(ctx context.Context, doer *user_model.User, repo 
 	} else if repo.MustGetUnit(ctx, unit_model.TypeActions).ActionsConfig().IsWorkflowDisabled(workflowName) {
 		return 0, util.NewInvalidArgumentErrorf("workflow %s is disabled", workflowName)
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return 0, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	group := payload.MergeGroup
 	baseCommit, err := gitRepo.GetCommit(ctx, group.BaseSHA)
 	if err != nil {
