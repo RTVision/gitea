@@ -34,6 +34,9 @@ func TestMain(m *testing.M) {
 }
 
 func localRemoteURL(path string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.ToSlash(path) // Git for Windows treats file://localhost as a UNC path.
+	}
 	u := util.FilePathToURL(path)
 	u.Host = "localhost"
 	return u.String()

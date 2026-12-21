@@ -10,7 +10,7 @@ func ownerStopped(pid int) bool {
 	if err != nil {
 		return err == windows.ERROR_INVALID_PARAMETER // no process with this PID
 	}
-	defer windows.CloseHandle(handle)
 	status, err := windows.WaitForSingleObject(handle, 0)
+	_ = windows.CloseHandle(handle)
 	return err == nil && status == windows.WAIT_OBJECT_0
 }
