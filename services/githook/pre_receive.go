@@ -254,9 +254,7 @@ func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, 
 	}
 
 	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue
-	if requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
-		return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
-	}
+	skipsMergeQueue := requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin())
 
 	// 2. Disallow force pushes to protected branches
 	isForcePush, err := checkForcePush(ctx, protectBranch, branchName, oldCommitID, newCommitID)
@@ -286,7 +284,7 @@ func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, 
 	}
 
 	// 6. If we're not allowed to push directly
-	if !canPush || (requiresMergeQueue && ctx.PullRequestID != 0) {
+	if !canPush || skipsMergeQueue || (requiresMergeQueue && ctx.PullRequestID != 0) {
 		// Is this is a merge from the UI/API?
 		if ctx.PullRequestID == 0 {
 			// 6a. If we're not merging from the UI/API then there are two ways we got here:
@@ -307,6 +305,10 @@ func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, 
 					// Commit only touches unprotected files, this is allowed
 					return nil
 				}
+			}
+
+			if skipsMergeQueue {
+				return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
 			}
 
 			// Or we're simply not able to push to this protected branch

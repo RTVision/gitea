@@ -8,6 +8,9 @@ and add a version commit and tags to each landing.
 List files whose changes need no testing, such as `package.json;**/package.json`, under
 **Test-neutral file patterns**. Patterns are case-sensitive and cannot use `[...]`.
 
+To let users who can't bypass the rule push these files directly, also list them under
+**Unprotected file patterns**.
+
 A push to the branch that only changes these files no longer sends the queue's groups
 back to be tested. When such a group lands, the queue rebuilds it on the current
 branch head and lands it if the result differs from the tested group only in these

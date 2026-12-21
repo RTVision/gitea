@@ -150,6 +150,8 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "push", protection: &git_model.ProtectedBranchConfig{CanPush: true}, allowed: true},
 		{name: "push allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, EnableWhitelist: true}},
 		{name: "merge queue requires bypass", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true}, errorMessage: "Changes must be made through the merge queue"},
+		{name: "merge queue unprotected files", protection: &git_model.ProtectedBranchConfig{RequireMergeQueue: true, UnprotectedFilePatterns: "test.xml"}, allowed: true},
+		{name: "merge queue other files", protection: &git_model.ProtectedBranchConfig{RequireMergeQueue: true, UnprotectedFilePatterns: "other.md"}, errorMessage: "Changes must be made through the merge queue"},
 		{name: "merge queue bypass allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireMergeQueue: true, EnableBypassAllowlist: true, BypassAllowlistUserIDs: []int64{user_model.ActionsUserID}}, allowed: true},
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
