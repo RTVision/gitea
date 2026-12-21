@@ -129,13 +129,13 @@ func TestStackCodeOwnerApprovalUsesTrunkTeams(t *testing.T) {
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	require.NoError(t, pr.LoadBaseRepo(ctx))
 	trunk := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
-	_, err := git.ForceFastImportWithInit(ctx, gitrepo.RepoLocalPath(trunk), []git.FastImportCommit{
+	_, err := git.ForceFastImportWithInit(ctx, gitrepo.RepoLocalPath(trunk), []git.FastImportCommand{
 		{Ref: "refs/heads/release", Files: []git.FastImportFile{{Path: "CODEOWNERS", Content: "*.md @org3/team1\n"}}},
 	})
 	require.NoError(t, err)
-	_, err = git.ForceFastImportWithInit(ctx, gitrepo.RepoLocalPath(pr.BaseRepo), []git.FastImportCommit{
+	_, err = git.ForceFastImportWithInit(ctx, gitrepo.RepoLocalPath(pr.BaseRepo), []git.FastImportCommand{
 		{Ref: "refs/heads/master"},
-		{Ref: pr.GetGitHeadRefName(), Parent: ":1", Files: []git.FastImportFile{{Path: "layer.md", Content: "change"}}},
+		{Ref: pr.GetGitHeadRefName(), From: ":1", Files: []git.FastImportFile{{Path: "layer.md", Content: "change"}}},
 	})
 	require.NoError(t, err)
 	parent, err := git.GetFullCommitID(ctx, pr.BaseRepo, "refs/heads/master")

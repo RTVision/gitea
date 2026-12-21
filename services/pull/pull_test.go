@@ -139,7 +139,7 @@ func TestDefaultMergeMessageLandingTarget(t *testing.T) {
 	assert.Contains(t, body, "Reviewed-on: "+pullURL)
 	assert.EqualValues(t, 1, pr.BaseRepoID)
 	assert.Equal(t, "master", pr.BaseBranch)
-	repo, err := git.ForceFastImportWithInit(ctx, t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(ctx, t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/upstream-default", Files: []git.FastImportFile{{Path: ".gitea/default_merge_message/DEFAULT_TEMPLATE.md", Content: "${BaseRepoOwnerName}/${BaseRepoName}:${BaseBranch} ${PullRequestReference}"}}},
 	})
 	require.NoError(t, err)

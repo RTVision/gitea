@@ -298,7 +298,7 @@ func (s *queueState) failRequiredLanding(ctx context.Context, reason string) err
 				return err
 			}
 		}
-		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, issues_model.MergeQueueRemovedLandingFailed); err != nil {
+		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, issues_model.MergeQueueRemovedLandingFailed, ""); err != nil {
 			return err
 		}
 	}

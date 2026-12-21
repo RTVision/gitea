@@ -14,7 +14,7 @@
 				{{range $_, $entry := $data.TopDownEntries}}
 					<li class="item stack-layer flex-left-right tw-items-start tw-flex-wrap tw-max-w-full">
 						<div class="flex-text-block tw-items-start tw-min-w-0">
-							{{template "shared/issueicon" .Pull.Issue}}
+							{{template "shared/issueicon" (dict "Issue" .Pull.Issue)}}
 							<div class="tw-min-w-0">
 								<a class="tw-break-anywhere" href="{{.Pull.Issue.Link}}">{{if ne .Pull.BaseRepoID $.Repository.ID}}{{.Pull.Issue.Repo.FullName}}{{end}}#{{.Pull.Index}} {{.Pull.Issue.Title}}</a>
 								<div class="tw-text-text-light tw-text-12">{{.Pull.HeadBranch}} → {{.Pull.BaseBranch}}</div>

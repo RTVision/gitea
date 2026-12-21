@@ -22,7 +22,7 @@
 				<a class="{{if eq .PullListView "flat"}}active {{end}}item flex-text-inline" href="{{QueryBuild $viewLink "view" "flat"}}" {{if eq .PullListView "flat"}}aria-current="page"{{end}}>{{svg "octicon-list-unordered"}} {{ctx.Locale.Tr "repo.pulls.list_view_flat"}}</a>
 			</div>
 		{{end}}
-		<div class="ui secondary filter menu labels tw-my-0 tw-shrink">
+		<div class="list-header-filters ui secondary filter menu labels">
 			{{if .PageIsMilestones}}
 				{{template "repo/issue/milestone/filter_list" .}}
 			{{else}}

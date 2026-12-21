@@ -209,6 +209,15 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 			return ErrNotMergeableState
 		}
 
+		policyRepo, err := getPullPolicyRepository(ctx, pr)
+		if err != nil {
+			return err
+		}
+		pb, err := getPullProtectedBranch(ctx, pr)
+		if err != nil {
+			return err
+		}
+
 		if errProtection := CheckPullBranchProtections(ctx, pr, false); errProtection != nil {
 			if !errors.Is(errProtection, ErrNotReadyToMerge) {
 				log.Error("Error whilst checking pull branch protection for %-v: %v", pr, errProtection)
@@ -224,19 +233,10 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 
 			// * if the doer tries to "Force Merge", check whether it is really allowed
 			if forceMerge {
-				policyRepo, err := getPullPolicyRepository(ctx, pr)
-				if err != nil {
-					return err
-				}
 				isRepoAdmin := access_model.IsUserRepoAdmin(ctx, policyRepo, doer)
-				protectedBranchRule, errForceMerge := getPullProtectedBranch(ctx, pr)
-				if errForceMerge != nil {
-					return fmt.Errorf("GetFirstMatchProtectedBranchRule failed, repo: %v, base branch: %v, err: %w", pr.BaseRepoID, pr.BaseBranch, errForceMerge)
-				}
-
 				canForceMerge := isRepoAdmin
-				if protectedBranchRule != nil {
-					canForceMerge = git_model.CanBypassBranchProtection(ctx, protectedBranchRule, doer, isRepoAdmin)
+				if pb != nil {
+					canForceMerge = git_model.CanBypassBranchProtection(ctx, pb, doer, isRepoAdmin)
 				}
 				if canForceMerge {
 					errProtection = nil
@@ -249,7 +249,13 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 			}
 		}
 
-		if err := checkSigningRequirements(ctx, pr, doer, mergeStyle, forceMerge, len(landingTargets) == 0); err != nil {
+		if len(landingTargets) == 0 && MergesThroughQueue(ctx, pb, policyRepo, doer, forceMerge) {
+			mergeStyle = MergeQueueMethod(pb, pr)
+		} else if len(landingTargets) == 0 && !policyRepo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig().IsMergeStyleAllowed(mergeStyle) {
+			return ErrInvalidMergeStyle{ID: policyRepo.ID, Style: mergeStyle}
+		}
+
+		if err := checkSigningRequirements(ctx, pr, pb, doer, mergeStyle); err != nil {
 			return err
 		}
 
@@ -271,14 +277,11 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 //   - fast-forward-only creates no Gitea commit, so Gitea's signing key is not used.
 //   - merge, rebase, rebase-merge and squash produce a Gitea-signed commit, so
 //     Gitea must be configured to sign it.
-func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, forceMerge, allowMergeQueue bool) error {
-	pb, err := getPullProtectedBranch(ctx, pr)
-	if err != nil {
-		return err
-	}
+func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest, pb *git_model.ProtectedBranch, doer *user_model.User, mergeStyle repo_model.MergeStyle) error {
 	if pb == nil || !pb.RequireSignedCommits {
 		return nil
 	}
+
 	repoID, branch, err := issues_model.ResolvePullRequestPolicyTarget(ctx, pr)
 	if err != nil {
 		return err
@@ -287,15 +290,11 @@ func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest,
 	if err != nil {
 		return err
 	}
-	if allowMergeQueue && MergesThroughQueue(ctx, pb, policyRepo, doer, forceMerge) {
-		mergeStyle = MergeQueueMethod(pb, pr)
-	}
-
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, policyRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, policyRepo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	headRef := pr.GetGitHeadRefName()
 	if repoID != pr.BaseRepoID {
 		headRef = issues_model.StackHeadRefName(pr.ID)

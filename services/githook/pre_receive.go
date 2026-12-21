@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -47,6 +48,7 @@ type preReceiveContext struct {
 	// this context should only contain shared variables, mutable variables like "current branch name" shouldn't be put here
 	canWriteCodeUnitCached *bool
 	protectedTags          []*git_model.ProtectedTag
+	hasImmutableTagsCached *bool
 }
 
 func (ctx *preReceiveContext) canWriteCodeUnit() bool {
@@ -54,6 +56,32 @@ func (ctx *preReceiveContext) canWriteCodeUnit() bool {
 		ctx.canWriteCodeUnitCached = new(ctx.Permission.CanWrite(unit.TypeCode))
 	}
 	return *ctx.canWriteCodeUnitCached
+}
+
+// compared in the database like the other reservation checks, so case-insensitive collations reserve case variants everywhere
+func (ctx *preReceiveContext) isImmutableTagName(name string) (bool, error) {
+	if ctx.hasImmutableTagsCached == nil {
+		has, err := repo_model.HasImmutableTags(ctx, ctx.Repo.ID)
+		if err != nil {
+			return false, fmt.Errorf("Unable to get immutable tags: %v", err)
+		}
+		ctx.hasImmutableTagsCached = &has
+	}
+	if !*ctx.hasImmutableTagsCached {
+		return false, nil
+	}
+	if err := repo_model.CheckTagMutable(ctx, ctx.Repo.ID, name); !errors.Is(err, repo_model.ErrImmutableTag) {
+		return false, err
+	}
+	return true, nil
+}
+
+// checkNameNotReserved rejects creating a ref whose short name is reserved, since short refs like "@v1" resolve to it
+func (ctx *preReceiveContext) checkNameNotReserved(name string, refFullName git.RefName) error {
+	if reserved, err := ctx.isImmutableTagName(name); err != nil || !reserved {
+		return err
+	}
+	return util.NewPermissionDeniedErrorf("Ref %s is reserved by an immutable release", refFullName)
 }
 
 // canWriteCodeRef returns true if pusher can write to the code ref (branch/tag/commit)
@@ -114,6 +142,12 @@ func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 			return util.NewPermissionDeniedErrorf("Ref %s is reserved for the merge queue", refFullName)
 		default:
 			err = ourCtx.checkCanWriteRef(refFullName)
+			if err == nil && !git.IsEmptyObjectID(newCommitID) {
+				err = ourCtx.checkNameNotReserved(strings.TrimPrefix(refFullName.String(), "refs/"), refFullName)
+				if err == nil && refFullName.IsRemote() {
+					err = ourCtx.checkNameNotReserved(strings.TrimSuffix(refFullName.RemoteName(), "/HEAD"), refFullName) // short names also resolve to refs/remotes/<name>[/HEAD]
+				}
+			}
 		}
 		if err != nil {
 			return err
@@ -169,6 +203,11 @@ func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, 
 			return fmt.Errorf("Unable to check stack branch: %w", err)
 		} else if mirror {
 			return util.NewPermissionDeniedErrorf("%s", issues_model.ErrStackMirrorBranch)
+		}
+		if !isUpdate && !isDeletingBranch {
+			if err := ctx.checkNameNotReserved(branchName, refFullName); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -415,8 +454,21 @@ func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.R
 
 	tagName := refFullName.TagName()
 
+	// reserved names cannot be created or moved, deleting is allowed once the release is gone
+	immutable, err := ctx.isImmutableTagName(tagName)
+	if err != nil {
+		return err
+	}
+	if immutable && git.IsEmptyObjectID(newCommitID) {
+		if immutable, err = repo_model.IsImmutableReleaseTag(ctx, ctx.Repo.ID, tagName); err != nil {
+			return fmt.Errorf("Unable to check immutable release %s: %v", tagName, err)
+		}
+	}
+	if immutable {
+		return util.NewPermissionDeniedErrorf("Tag %s is immutable", tagName)
+	}
+
 	if ctx.protectedTags == nil {
-		var err error
 		ctx.protectedTags, err = git_model.GetProtectedTags(ctx, ctx.Repo.ID)
 		if err != nil {
 			return fmt.Errorf("Unable to get protected tags: %v", err)

@@ -72,11 +72,11 @@ func writeStackMirror(ctx context.Context, repo, headRepo *repo_model.Repository
 
 // recordStackMirrorBranch keeps the branch table in step with a mirror ref, as a push would.
 func recordStackMirrorBranch(ctx context.Context, repo *repo_model.Repository, branch, commit string, doerID int64) error {
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	c, err := gitRepo.GetCommit(ctx, commit)
 	if err != nil {
 		return err

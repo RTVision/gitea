@@ -30,7 +30,7 @@ func RevertPullRequest(ctx reqctx.RequestContext, repo *repo_model.Repository, d
 	if target.ID != repo.ID || opts.OldBranch != targetBranch {
 		return nil, ErrPullRevertUnavailable
 	}
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	gitRepo, err := git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

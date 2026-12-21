@@ -67,11 +67,11 @@ func getCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest) ([]*is
 	if policyRepo.IsFork {
 		return nil, nil, nil
 	}
-	policyGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, policyRepo)
+	policyGitRepo, err := git.OpenRepositoryFromContext(ctx, policyRepo)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer closer.Close()
+	defer policyGitRepo.Close()
 	commit, err := policyGitRepo.GetBranchCommit(ctx, policyBranch)
 	if err != nil {
 		return nil, nil, err
@@ -146,11 +146,11 @@ func getMatchingCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return nil, nil, false, err
 	}
-	repo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	repo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	defer closer.Close()
+	defer repo.Close()
 
 	rules, policyRepo, err := getCodeOwnerRules(ctx, pr)
 	if err != nil {

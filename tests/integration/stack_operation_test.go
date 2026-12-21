@@ -239,7 +239,7 @@ func TestNativeStackLandingThroughMergeQueue(t *testing.T) {
 		}
 
 		// another pull request ahead in the queue, whose file the stack's squashes must keep
-		_, _, err = mergequeue.Enqueue(ctx, actor, ahead, false, "")
+		_, _, err = mergequeue.Enqueue(ctx, actor, ahead, false, "", false)
 		require.NoError(t, err)
 		op, err := pull_service.StartStackOperation(ctx, actor, pull_service.StackOperationOptions{StackID: stack.ID, ExpectedRevision: stack.Revision, ThroughPosition: 2, Kind: "land", MergeStyle: repo_model.MergeStyleSquash})
 		require.NoError(t, err)

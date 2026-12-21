@@ -24,7 +24,6 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/private"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/queue"
 	api "gitea.dev/modules/structs"
@@ -50,7 +49,7 @@ func Init() error {
 		if err != nil {
 			return err
 		}
-		return removeEntry(ctx, repo, entry, nil, doer, issues_model.MergeQueueRemovedByUser)
+		return removeEntry(ctx, repo, entry, nil, doer, issues_model.MergeQueueRemovedByUser, "")
 	}
 	worker := queue.CreateUniqueQueue(graceful.GetManager().ShutdownContext(), "merge_queue", handleBranches)
 	if worker == nil {
@@ -137,11 +136,11 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 	if err != nil {
 		return err
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	entries, err := loadEntries(ctx, rows, repo)
 	if err != nil {
 		return err
@@ -396,7 +395,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		}
 	}
 	if failureReason != "" {
-		return group, s.dropEntry(ctx, failedAt, failureReason)
+		return group, s.dropEntry(ctx, failedAt, failureReason, "")
 	}
 	return group, nil
 }
@@ -416,8 +415,9 @@ func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 	return nil
 }
 
-func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason) error {
-	if err := s.removeEntries(ctx, reason, s.entries[index]); err != nil {
+func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
+	entry := s.entries[index]
+	if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, failureMessage); err != nil {
 		return err
 	}
 	s.entries = slices.Delete(s.entries, index, index+1)
@@ -451,7 +451,7 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 		if blocked, err := entry.IsBlocked(ctx, s.gitRepo, s.rule); err != nil {
 			return false, err
 		} else if blocked {
-			return false, s.dropEntry(ctx, i, issues_model.MergeQueueRemovedNotMergeable)
+			return false, s.dropEntry(ctx, i, issues_model.MergeQueueRemovedNotMergeable, "")
 		}
 	}
 	if !prepared && (group[0].BaseSHA != base || landingWorkflow) {
@@ -471,16 +471,26 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 			return false, s.failLandingAttempt(ctx, "the branch rule no longer allows the landing commit or its tags")
 		}
 	}
-	if err := pull_service.MergeQueuePullRequests(ctx, group, push); err != nil {
-		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && !strings.Contains(rejected.Message, private.InternalServerConnectionError) {
-			if push != nil && s.landing.Outcome == pull_model.MergeQueueLandingCommit {
-				log.Warn("Merge queue landing %d rejected: %v", s.landing.ID, err) // pull requests see no hook output
-				return false, s.failLandingAttempt(ctx, "the branch rejected the landing commit or its tags")
-			}
-			last := len(group) - 1
-			log.Warn("Merge queue push of %-v rejected: %v", group[last].PullRequest, err)
-			return false, s.dropEntry(ctx, last, issues_model.MergeQueueRemovedNotMergeable)
+	err = pull_service.MergeQueuePullRequests(ctx, group, push)
+	message, declined := pull_service.HookDeclinedMessage(err)
+	if declined && push != nil && s.landing.Outcome == pull_model.MergeQueueLandingCommit {
+		log.Warn("Merge queue landing %d rejected: %v", s.landing.ID, err)
+		return false, s.failLandingAttempt(ctx, "the branch rejected the landing commit or its tags")
+	}
+	// A prepared landing is bound to the entire group.
+	if prefix := group[:1+slices.IndexFunc(group, func(entry *QueueEntry) bool { return entry.State == pull_model.MergeQueueStateMergeable })]; declined && push == nil && len(prefix) < len(group) {
+		if !s.largeEnough(prefix) {
+			return false, nil
 		}
+		group = prefix
+		err = pull_service.MergeQueuePullRequests(ctx, group, nil)
+		message, declined = pull_service.HookDeclinedMessage(err)
+	}
+	if declined {
+		last := len(group) - 1
+		log.Warn("Merge queue push of %-v declined by a hook: %s", group[last].PullRequest, message)
+		return false, s.dropEntry(ctx, last, issues_model.MergeQueueRemovedPushRejected, message)
+	} else if err != nil {
 		return false, err
 	}
 	for _, entry := range group {
@@ -552,14 +562,14 @@ func destroyGroup(ctx context.Context, repo *repo_model.Repository, doer *user_m
 
 func (s *queueState) removeEntries(ctx context.Context, reason issues_model.MergeQueueRemovalReason, entries ...*QueueEntry) error {
 	for _, entry := range entries {
-		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason); err != nil {
+		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, ""); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason) error {
+func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
 	if reason != issues_model.MergeQueueRemovedMerged && reason != issues_model.MergeQueueRemovedAlreadyMerged && reason != issues_model.MergeQueueRemovedLandingFailed {
 		if err := pull_model.CheckEntryNotLanding(ctx, entry); err != nil {
 			return err
@@ -575,7 +585,20 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 			return deleted, err
 		}
 		for _, pr := range pulls {
-			if _, err := issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRRemovedFromMergeQueue, pr, doer, string(reason)); err != nil {
+			if err := pr.LoadIssue(ctx); err != nil {
+				return false, err
+			}
+			if err := pr.LoadBaseRepo(ctx); err != nil {
+				return false, err
+			}
+			if _, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+				Type:                issues_model.CommentTypePRRemovedFromMergeQueue,
+				Doer:                doer,
+				Repo:                pr.BaseRepo,
+				Issue:               pr.Issue,
+				Content:             string(reason),
+				MergeFailureMessage: failureMessage,
+			}); err != nil {
 				return false, err
 			}
 		}
@@ -593,7 +616,7 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 	if entry.StackOperationID != 0 {
 		pull_service.WakeStackOperation(entry.StackOperationID) // the stack operation confirms or reports the result and owns the layer branches
 	} else if reason == issues_model.MergeQueueRemovedMerged {
-		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, nil)
+		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, &entry.DeleteBranchAfterMerge)
 	}
 	return nil
 }

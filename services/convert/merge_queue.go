@@ -28,6 +28,7 @@ var mergeQueueRemovalReasons = map[issues_model.MergeQueueRemovalReason]string{
 	issues_model.MergeQueueRemovedLandingFailed: "CI_FAILURE",
 	issues_model.MergeQueueRemovedConflict:      "MERGE_CONFLICT",
 	issues_model.MergeQueueRemovedNotMergeable:  "BRANCH_PROTECTIONS",
+	issues_model.MergeQueueRemovedPushRejected:  "INVALID_MERGE_COMMIT",
 	issues_model.MergeQueueRemovedBaseDeleted:   "QUEUE_CLEARED",
 	issues_model.MergeQueueRemovedCleared:       "QUEUE_CLEARED",
 }
@@ -40,11 +41,11 @@ func ToMergeQueueRemovalReason(reason issues_model.MergeQueueRemovalReason) stri
 }
 
 func ToMergeGroupPayload(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, action api.HookMergeGroupAction, reason string) (*api.MergeGroupPayload, *git.Commit, error) {
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	group := &api.MergeGroup{
 		HeadSHA: entry.GroupHeadSHA,
@@ -69,11 +70,11 @@ func ToMergeGroupPayload(ctx context.Context, doer *user_model.User, repo *repo_
 
 // ToMergeGroupLandingPayload asks a branch's landing workflow for the commit a merge queue landing lands with.
 func ToMergeGroupLandingPayload(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, landing *pull_model.MergeQueueLanding) (*api.MergeGroupPayload, error) {
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	commit, err := gitRepo.GetCommit(ctx, landing.CandidateSHA)
 	if err != nil {
 		return nil, err
