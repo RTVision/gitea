@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"gitea.dev/contrib/gitea-stack/internal/gitx"
 	"gitea.dev/modules/json"
@@ -191,12 +190,7 @@ func (s *Store) Lock() (func(), error) {
 	if owner.Host != host {
 		return nil, ForeignLockError{Host: owner.Host, PID: owner.PID, Path: path}
 	}
-	process, findErr := os.FindProcess(owner.PID)
-	if findErr != nil {
-		return nil, errors.New("another gitea-stack operation is running")
-	}
-	signalErr := process.Signal(syscall.Signal(0))
-	if signalErr == nil || (!errors.Is(signalErr, os.ErrProcessDone) && !errors.Is(signalErr, syscall.ESRCH)) {
+	if !ownerStopped(owner.PID) {
 		return nil, errors.New("another gitea-stack operation is running")
 	}
 	return nil, fmt.Errorf("repository lock belongs to stopped pid %d on this host; remove %s and retry", owner.PID, path)

@@ -20,6 +20,7 @@ import (
 	"gitea.dev/contrib/gitea-stack/internal/localstate"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,12 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	_ = os.Setenv("XDG_CONFIG_HOME", os.DevNull) // host tea logins must not reach test servers
 	os.Exit(m.Run())
+}
+
+func localRemoteURL(path string) string {
+	u := util.FilePathToURL(path)
+	u.Host = "localhost"
+	return u.String()
 }
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -59,6 +66,9 @@ func buildCLI(t *testing.T) string {
 	require.True(t, ok)
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
 	binary := filepath.Join(t.TempDir(), "gitea-stack")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	command := exec.Command("go", "build", "-o", binary, "./contrib/gitea-stack")
 	command.Dir = root
 	output, err := command.CombinedOutput()
@@ -122,8 +132,15 @@ func TestCompiledCLIReleasesLockAndContinuesConflict(t *testing.T) {
 	writeFile(t, filepath.Join(store.Dir, "operation.lock"), "{\"host\":\"foreign.example.test\",\"pid\":99999999}\n")
 	output, code = runCLI(t, binary, repo, "--json", "status")
 	require.Equal(t, 3, code, output)
-	assert.Contains(t, output, `"code":"lock_foreign_host"`)
-	assert.Contains(t, output, filepath.Join(".git", "gitea-stack", "operation.lock"))
+	var response struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(output), &response))
+	assert.Equal(t, "lock_foreign_host", response.Error.Code)
+	assert.Contains(t, response.Error.Message, filepath.Join(".git", "gitea-stack", "operation.lock"))
 	require.NoError(t, os.Remove(filepath.Join(store.Dir, "operation.lock")))
 	writeFile(t, filepath.Join(store.Dir, "operation.lock"), fmt.Sprintf("{\"host\":%q,\"pid\":%d}\n", host, os.Getpid()))
 	output, code = runCLI(t, binary, repo, "--json", "--stack", "S2", "sync")
@@ -174,7 +191,7 @@ func TestSyncRemoteLeaseContentSafety(t *testing.T) {
 			runGit(t, work, "switch", "-c", "feature")
 			writeFile(t, filepath.Join(work, "feature.txt"), "feature\n")
 			accepted := commitGit(t, work, "feature")
-			runGit(t, work, "remote", "add", "origin", "file://localhost"+filepath.ToSlash(remote))
+			runGit(t, work, "remote", "add", "origin", localRemoteURL(remote))
 			runGit(t, work, "push", "origin", "main", "feature")
 			writeFile(t, filepath.Join(work, "local.txt"), "unpublished\n")
 			local := commitGit(t, work, "unpublished local change")
@@ -329,7 +346,7 @@ func TestSubmitRetriesPersistedPullMissingFromStack(t *testing.T) {
 	runGit(t, work, "switch", "-c", "layer-2")
 	writeFile(t, filepath.Join(work, "upper"), "upper\n")
 	upper := commitGit(t, work, "upper")
-	runGit(t, work, "remote", "add", "origin", "file://localhost"+filepath.ToSlash(remote))
+	runGit(t, work, "remote", "add", "origin", localRemoteURL(remote))
 	runGit(t, work, "push", "origin", "main", "layer-1", "layer-2")
 
 	stack := func(revision int64, pulls ...int64) *api.PullRequestStack {
@@ -551,7 +568,7 @@ func newMergeStackRepo(t *testing.T) (work, remote, trunk, lower, upper string) 
 	runGit(t, work, "switch", "-c", "layer-2")
 	writeFile(t, filepath.Join(work, "upper"), "upper\n")
 	upper = commitGit(t, work, "upper")
-	runGit(t, work, "remote", "add", "origin", "file://localhost"+filepath.ToSlash(remote))
+	runGit(t, work, "remote", "add", "origin", localRemoteURL(remote))
 	runGit(t, work, "push", "origin", "main", "layer-1", "layer-2")
 	return work, remote, trunk, lower, upper
 }
@@ -783,7 +800,7 @@ func TestForkStackWorkflow(t *testing.T) {
 	work, forkPath, trunk, lower, upper := newMergeStackRepo(t)
 	upstreamPath := filepath.Join(filepath.Dir(filepath.Dir(forkPath)), "main", "repo.git")
 	runGit(t, work, "init", "--bare", upstreamPath)
-	runGit(t, work, "remote", "add", "upstream", "file://localhost"+filepath.ToSlash(upstreamPath))
+	runGit(t, work, "remote", "add", "upstream", localRemoteURL(upstreamPath))
 	runGit(t, work, "push", "upstream", "main")
 	mainRepo := &api.Repository{ID: 10, FullName: "main/repo"}
 	forkRepo := &api.Repository{ID: 20, FullName: "owner/repo"}
