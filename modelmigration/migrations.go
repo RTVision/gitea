@@ -473,6 +473,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(395, "Add delete_branch_after_merge column to pull_merge_queue_entry", v29.AddDeleteBranchAfterMergeToPullMergeQueueEntry),
 		newMigration(396, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
 		newMigration(397, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
+		newMigration(398, "Add creator_id to package blob uploads", v29.AddCreatorIDToPackageBlobUpload),
 	}
 	return preparedMigrations
 }
