@@ -43,7 +43,7 @@
 		{{with .PullStackHeader}}
 			<div class="ui basic buttons stack-nav tw-m-0">
 				{{template "repo/stack/nav_button" dict "Entry" .Below "RepoID" $.Repository.ID "Icon" "octicon-chevron-left" "LocaleKey" "repo.pulls.stack_layer_below"}}
-				<div class="ui small basic jump dropdown stack-dropdown button">
+				<div class="ui small basic dropdown stack-dropdown button">
 					<span class="flex-text-inline">{{svg "octicon-stack"}}{{ctx.Locale.TrN (len .Entries) "repo.pulls.stack_layers_1" "repo.pulls.stack_layers_n" (len .Entries)}}</span>
 					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 					<div class="menu stack-menu stack-layer-list flex-items-menu items-width-limit">
