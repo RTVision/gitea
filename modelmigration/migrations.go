@@ -474,6 +474,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(396, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
 		newMigration(397, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
 		newMigration(398, "Add creator_id to package blob uploads", v29.AddCreatorIDToPackageBlobUpload),
+		newMigration(399, "Keep the legacy file title format for existing wikis", v29.SetLegacyWikiFileTitleFormat),
 	}
 	return preparedMigrations
 }

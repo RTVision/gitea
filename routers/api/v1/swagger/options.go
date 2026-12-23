@@ -235,6 +235,9 @@ type swaggerParameterBodies struct {
 	CreateWikiPageOptions api.CreateWikiPageOptions
 
 	// in:body
+	EditWikiPageOptions api.EditWikiPageOptions
+
+	// in:body
 	CreatePushMirrorOption api.CreatePushMirrorOption
 
 	// in:body
