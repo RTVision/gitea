@@ -254,7 +254,6 @@ func TestScopedWorkflowFiltersUseStackTrunk(t *testing.T) {
 	source := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	branch, err := git_model.GetBranchExisting(t.Context(), source.ID, source.DefaultBranch)
 	require.NoError(t, err)
-	t.Cleanup(func() { scopedWorkflowCache.Remove(source.ID) })
 	payload := &api.PullRequestPayload{Action: api.HookIssueOpened, PullRequest: &api.PullRequest{
 		Base:  &api.PRBranchInfo{Ref: "feature-parent", Sha: "parent-sha"},
 		Stack: &api.PullRequestStackRef{Base: &api.PullRequestStackBase{Ref: "release", Sha: "trunk-sha"}},
@@ -272,7 +271,10 @@ func TestScopedWorkflowFiltersUseStackTrunk(t *testing.T) {
 			content := []byte("on:\n  pull_request:\n    " + tc.filter + "\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n")
 			events, err := actions_module.GetEventsFromContent(content)
 			require.NoError(t, err)
-			scopedWorkflowCache.Add(source.ID, &cachedScopedWorkflows{sha: branch.CommitID, parsed: []*actions_module.ParsedScopedWorkflow{{EntryName: "check.yml", Content: content, Events: events}}})
+			workflow := &actions_module.ParsedScopedWorkflow{EntryName: "check.yml", Content: content, Events: events}
+			size := workflow.MemorySize()
+			defer test.MockVariableValue(&parsedScopedWorkflowCache, newScopedWorkflowCache(size))()
+			parsedScopedWorkflowCache.add(source.ID, branch.CommitID, []*actions_module.ParsedScopedWorkflow{workflow}, size)
 			matched, filtered, err := detectScopedWorkflowsForSource(t.Context(), &notifyInput{Repo: source, Event: actions_module.GithubEventPullRequest, Payload: payload}, nil, nil, nil, source, actions_module.NewPathFilter())
 			require.NoError(t, err)
 			assert.Equal(t, tc.matched, len(matched) == 1)
