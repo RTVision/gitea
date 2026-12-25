@@ -475,6 +475,12 @@ func prepareMigrationTasks() []*migration {
 		newMigration(397, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
 		newMigration(398, "Add creator_id to package blob uploads", v29.AddCreatorIDToPackageBlobUpload),
 		newMigration(399, "Keep the legacy file title format for existing wikis", v29.SetLegacyWikiFileTitleFormat),
+		newMigration(400, "Add expires_unix to access_token and deploy_key", v29.AddExpiresUnixToAccessTokenAndDeployKey),
+		newMigration(401, "Add token_hash to action_runner_token", v29.AddTokenHashToActionRunnerToken),
+		newMigration(402, "Replace token with token_hash in team_invite", v29.HashTeamInviteToken),
+		newMigration(403, "Recreate oauth2_authorization_code with code_hash", v29.DropOAuth2AuthorizationCode),
+		newMigration(404, "Recreate session with hashed keys", v29.DropSession),
+		newMigration(405, "Add sign_in_method to auth_token table", v29.AddSignInMethodToAuthToken),
 	}
 	return preparedMigrations
 }
