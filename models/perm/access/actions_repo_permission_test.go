@@ -37,6 +37,7 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 			Config: &repo_model.ActionsConfig{},
 		}))
 	}
+	require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: repo15.ID, Type: unit.TypeCode}))
 
 	t.Run("SameRepo_Public", func(t *testing.T) {
 		task47 := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: 47})
@@ -83,11 +84,18 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		assert.False(t, perm.CanRead(unit.TypeCode))
 	})
 
-	t.Run("CrossRepo_Public_NoIssuesOrPulls", func(t *testing.T) {
+	t.Run("CrossRepo_Public", func(t *testing.T) {
 		perm, err := GetActionsUserRepoPermission(ctx, repo4, actionsUser, 53)
 		require.NoError(t, err)
+		assert.True(t, perm.CanRead(unit.TypeCode))
 		assert.False(t, perm.CanRead(unit.TypeIssues))
 		assert.False(t, perm.CanRead(unit.TypePullRequests))
+
+		withoutCode := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 50})
+		perm, err = GetActionsUserRepoPermission(ctx, withoutCode, actionsUser, 53)
+		require.NoError(t, err)
+		assert.False(t, perm.CanRead(unit.TypeCode))
+		assert.True(t, perm.CanRead(unit.TypePackages))
 	})
 
 	// setForkPR marks task 53 and its run 795 as triggered by a fork PR via the given event
@@ -101,9 +109,10 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 	}
 
 	t.Run("ForkPR_NoCrossRepo", func(t *testing.T) {
+		withoutCode := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 55})
 		// Policy contains repo15
 		cfg := actions_model.OwnerActionsConfig{
-			AllowedCrossRepoIDs: []int64{repo15.ID},
+			AllowedCrossRepoIDs: []int64{repo15.ID, withoutCode.ID},
 		}
 		require.NoError(t, actions_model.SetOwnerActionsConfig(ctx, owner2.ID, cfg))
 		defer setForkPR(t, false, "push")
@@ -133,6 +142,13 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		publicCaller.IsPrivate = false
 		run := &actions_model.ActionRun{RepoID: repo2.ID, Repo: &publicCaller}
 		allowed, err := CanReadWorkflowCrossRepo(ctx, repo15, run)
+		require.NoError(t, err)
+		assert.False(t, allowed)
+		run.Repo = repo2
+		allowed, err = CanReadWorkflowCrossRepo(ctx, repo15, run)
+		require.NoError(t, err)
+		assert.True(t, allowed)
+		allowed, err = CanReadWorkflowCrossRepo(ctx, withoutCode, run)
 		require.NoError(t, err)
 		assert.False(t, allowed)
 	})
