@@ -148,7 +148,7 @@ func (s *queueState) dispatchLanding(ctx context.Context, last *QueueEntry) erro
 func (s *queueState) recoverDispatch(ctx context.Context) error {
 	landing := s.landing
 	runs, err := db.Find[actions_model.ActionRun](ctx, actions_model.FindRunOptions{
-		RepoID: s.repo.ID, HeadSHA: landing.Builds[len(landing.Builds)-1].HeadSHA, CommitSHA: landing.CandidateSHA,
+		RepoID: s.repo.ID, Ref: landing.Builds[len(landing.Builds)-1].Ref, CommitSHA: landing.CandidateSHA,
 	})
 	if err != nil {
 		return err
@@ -326,7 +326,7 @@ func (s *queueState) cancelLandingRun(ctx context.Context, runID int64) {
 // landingPush returns how the landing lands the group on base, and whether the rule still allows its landing commit.
 func (s *queueState) landingPush(ctx context.Context, group []*QueueEntry, base string) (*pull_service.MergeQueueLandingPush, bool, error) {
 	landing := s.landing
-	push := &pull_service.MergeQueueLandingPush{BaseSHA: base, Ref: landing.Builds[len(landing.Builds)-1].Ref, Builds: landing.Builds}
+	push := &pull_service.MergeQueueLandingPush{BaseSHA: base, HeadSHA: landing.Builds[len(landing.Builds)-1].HeadSHA, Builds: landing.Builds}
 	if landing.Outcome != pull_model.MergeQueueLandingCommit {
 		return push, true, nil
 	}
