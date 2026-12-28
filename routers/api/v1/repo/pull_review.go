@@ -994,7 +994,12 @@ func SubmitPullReview(ctx *context.APIContext) {
 		return
 	}
 
-	// determine review type
+	if opts.Event == api.ReviewStateRequestChanges && strings.TrimSpace(opts.Body) == "" {
+		if err := review.LoadCodeComments(ctx); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
 	reviewType := preparePullReviewType(ctx, pr, opts.Event, opts.Body, len(review.CodeComments) > 0)
 	if reviewType == issues_model.ReviewTypeUnknown {
 		return
