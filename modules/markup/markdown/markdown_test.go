@@ -73,6 +73,9 @@ func TestRender_Images(t *testing.T) {
 
 	defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, false)()
 	render(
+		"![Train](a.jpg)",
+		`<p dir="auto"><a href="`+baseLink+`/a.jpg" target="_blank" class="image-link" rel="nofollow noopener"><img src="`+baseLink+`/a.jpg" alt="Train" loading="lazy"/></a></p>`)
+	render(
 		"<a><img src='a.jpg'></a>", // by the way, empty "a" tag will be removed
 		`<p dir="auto"><img src="http://localhost:3000/user13/repo11/a.jpg" loading="lazy"/></p>`)
 }

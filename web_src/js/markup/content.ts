@@ -5,9 +5,11 @@ import {initMarkupTasklist} from './tasklist.ts';
 import {registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
 import {initExternalRenderIframe} from './render-iframe.ts';
 import {initTocPopup} from './toc.ts';
+import {initImageViewer} from './image-viewer.ts';
 
 // code that runs for all markup content
 export function initMarkupContent(): void {
+  initImageViewer();
   registerGlobalInitFunc('initExternalRenderIframe', initExternalRenderIframe);
   registerGlobalInitFunc('initTocPopup', initTocPopup);
   registerGlobalSelectorFunc('.markup', (el: HTMLElement) => {

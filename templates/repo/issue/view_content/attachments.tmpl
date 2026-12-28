@@ -30,8 +30,8 @@
 			{{- range .Attachments -}}
 				{{if FilenameIsImage .Name}}
 					{{if not (StringUtils.Contains (StringUtils.ToString $.RenderedContent) .UUID)}}
-					<a target="_blank" href="{{.DownloadURL ctx}}">
-						<img loading="lazy" alt="{{.Name}}" src="{{.DownloadURL ctx}}" title="{{ctx.Locale.Tr "repo.issues.attachment.open_tab" .Name}}">
+					<a class="image-link" target="_blank" href="{{.DownloadURL ctx}}">
+						<img loading="lazy" alt="{{.Name}}" src="{{.DownloadURL ctx}}">
 					</a>
 					{{end}}
 				{{end}}

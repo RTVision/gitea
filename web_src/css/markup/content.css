@@ -534,3 +534,16 @@ the manually written code-block elements on "packages" pages don't have the cont
   width: 0.67em;
   border-radius: var(--border-radius);
 }
+
+.image-link img {
+  cursor: zoom-in;
+}
+
+.modal-dialog.image-viewer {
+  width: 94vw;
+  max-width: none;
+}
+
+.image-viewer > img {
+  height: calc(94dvh - 4rem);
+}
