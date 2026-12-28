@@ -148,7 +148,7 @@ func (s *queueState) dispatchLanding(ctx context.Context, last *QueueEntry) erro
 func (s *queueState) recoverDispatch(ctx context.Context) error {
 	landing := s.landing
 	runs, err := db.Find[actions_model.ActionRun](ctx, actions_model.FindRunOptions{
-		RepoID: s.repo.ID, Ref: landing.Builds[len(landing.Builds)-1].Ref, CommitSHA: landing.CandidateSHA,
+		RepoID: s.repo.ID, HeadSHA: landing.Builds[len(landing.Builds)-1].HeadSHA, CommitSHA: landing.CandidateSHA,
 	})
 	if err != nil {
 		return err
@@ -330,7 +330,7 @@ func (s *queueState) landingPush(ctx context.Context, group []*QueueEntry, base 
 	if landing.Outcome != pull_model.MergeQueueLandingCommit {
 		return push, true, nil
 	}
-	push.Ref = landing.RefPrefix() + "landing"
+	push.HeadSHA = landing.LandingSHA
 	if landing.Committed() { // its workflow may have applied it, as SubmitLanding validated it
 		for _, tag := range landing.Tags {
 			push.ExtraRefspecs = append(push.ExtraRefspecs, landing.RefPrefix()+"tags/"+tag+":"+git.TagPrefix+tag)

@@ -469,7 +469,7 @@ func InsertStackLayer(ctx context.Context, doer *user_model.User, stackID, expec
 	}
 	// Lock the layer to retarget before the transaction: holders of that lock write to the database.
 	var lockedID int64
-	var releaser func()
+	var releaser, releaseReviews func()
 	if at < len(layers) {
 		lockedID = layers[at].ID
 		releaser, err = globallock.Lock(ctx, getPullWorkingLockKey(lockedID))
@@ -477,7 +477,13 @@ func InsertStackLayer(ctx context.Context, doer *user_model.User, stackID, expec
 			return nil, err
 		}
 		defer releaser()
+		releaseReviews, err = globallock.Lock(ctx, getPullReviewLockKey(lockedID))
+		if err != nil {
+			return nil, err
+		}
+		defer releaseReviews()
 	}
+	var change targetBranchChange
 	var above *issues_model.PullRequest
 	var oldBase, oldSHA string
 	moves := new(stackMoves)
@@ -571,7 +577,7 @@ func InsertStackLayer(ctx context.Context, doer *user_model.User, stackID, expec
 				return err
 			}
 			oldSHA = oldSHAs[above.BaseRepoID]
-			if err = changeTargetBranchLocked(ctx, above, doer, stackChildBase(repo.ID, pr)); err != nil {
+			if err = change.applyLocked(ctx, above, doer, stackChildBase(repo.ID, pr)); err != nil {
 				return err
 			}
 		}
@@ -583,7 +589,9 @@ func InsertStackLayer(ctx context.Context, doer *user_model.User, stackID, expec
 		return nil, err
 	}
 	if above != nil {
+		releaseReviews()
 		releaser()
+		change.notify(ctx, doer, above)
 		notify_service.PullRequestChangeTargetBranch(ctx, doer, above, oldBase, oldSHA)
 		pruneStackMirrors(ctx, stack, doer.ID)
 	}

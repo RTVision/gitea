@@ -11,13 +11,17 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/services/oauth2_provider"
 	"gitea.dev/tests"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPITokens(t *testing.T) {
@@ -72,6 +76,7 @@ func TestAPITokens(t *testing.T) {
 		soon := time.Now().Add(time.Hour)
 		past, later := soon.Add(-2*time.Hour), soon.Add(time.Hour)
 		create(userPassword, "parent", &past, http.StatusUnprocessableEntity)
+		create(userPassword, "parent", new(time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -12*3600))), http.StatusUnprocessableEntity)
 		parent := DecodeJSON(t, create(userPassword, "parent", &soon, http.StatusCreated), &api.AccessToken{})
 		current := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/token").AddTokenAuth(parent.Token), http.StatusOK), &api.CurrentAccessToken{})
 		assert.Equal(t, soon.Unix(), current.ExpiresAt.Unix())
@@ -79,6 +84,18 @@ func TestAPITokens(t *testing.T) {
 		create(parent.Token, "child", &later, http.StatusForbidden)
 		child := DecodeJSON(t, create(parent.Token, "child", nil, http.StatusCreated), &api.AccessToken{})
 		assert.Equal(t, soon.Unix(), child.ExpiresAt.Unix())
+
+		grant := &auth_model.OAuth2Grant{ApplicationID: 1, UserID: 2, Scope: "openid"}
+		require.NoError(t, db.Insert(t.Context(), grant))
+		oauth2Token, err := (&oauth2_provider.Token{
+			GrantID:          grant.ID,
+			Kind:             oauth2_provider.KindAccessToken,
+			RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(soon)},
+		}).SignToken(oauth2_provider.DefaultSigningKey)
+		require.NoError(t, err)
+		create(oauth2Token, "oauth2-child", &later, http.StatusForbidden)
+		oauth2Child := DecodeJSON(t, create(oauth2Token, "oauth2-child", nil, http.StatusCreated), &api.AccessToken{})
+		assert.Equal(t, soon.Unix(), oauth2Child.ExpiresAt.Unix())
 	})
 
 	// TestAPIDeniesPermissionBasedOnTokenScope tests that API routes forbid access

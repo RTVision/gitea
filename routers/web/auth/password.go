@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/auth/password"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/timeutil"
@@ -22,7 +23,6 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
-	"gitea.dev/services/mailer"
 	user_service "gitea.dev/services/user"
 )
 
@@ -79,19 +79,9 @@ func ForgotPasswdPost(ctx *context.Context) {
 		return
 	}
 
-	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
-		renderForgotPasswordMessage(ctx, msg)
+	if err := user_service.RequestPasswordReset(ctx, u); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
-	}
-
-	mailer.SendResetPasswordMail(u)
-
-	// the request is unauthenticated, so the affected account is the only actor
-	// we can name; the recorded IP address carries the forensic signal
-	audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
-
-	if err = ctx.Cache.Put("MailResendLimit_"+u.LowerName, u.LowerName, 180); err != nil {
-		log.Error("Set cache(MailResendLimit) fail: %v", err)
 	}
 
 	renderForgotPasswordMessage(ctx, msg)
@@ -305,6 +295,7 @@ func MustChangePasswordPost(ctx *context.Context) {
 		return
 	}
 
+	_ = ctx.Session.Set(session.KeyPasswordSalt, ctx.Doer.Salt)
 	ctx.Flash.Success(ctx.Tr("settings.change_password_success"))
 
 	log.Trace("User updated password: %s", ctx.Doer.Name)

@@ -87,6 +87,11 @@ func ValidateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo
 	if triggerUser == nil {
 		return util.NewInvalidArgumentErrorf("trigger user is required")
 	}
+	if run.NeedApproval { // the rerun would approve the run
+		if err := checkCanApproveRun(triggerUser); err != nil {
+			return err
+		}
+	}
 	cfgUnit := repo.MustGetUnit(ctx, unit.TypeActions)
 	cfg := cfgUnit.ActionsConfig()
 	if run.IsScopedRun {

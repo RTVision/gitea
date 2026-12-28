@@ -615,7 +615,7 @@ func CreatePullRequest(ctx *context.APIContext) {
 	pr.AllowMaintainerEdit = optional.FromPtr(form.AllowMaintainerEdit).ValueOrDefault(unitPullRequest.PullRequestsConfig().DefaultAllowMaintainerEdit)
 
 	// Get all assignee IDs
-	assigneeIDs := loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
+	assigneeIDs := loadAssigneeUserIDs(ctx, unit.TypePullRequests, form.Assignee, form.Assignees)
 	if ctx.Written() {
 		return
 	}
@@ -701,7 +701,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -778,14 +778,21 @@ func EditPullRequest(ctx *context.APIContext) {
 		}
 	}
 
-	if ctx.Repo.Permission.CanWrite(unit.TypePullRequests) && form.Milestone != 0 &&
-		issue.MilestoneID != form.Milestone {
+	newMilestoneID := issue.MilestoneID
+	if formID := form.Milestone.Value(); formID != nil && *formID != 0 { // the Go SDK sends 0 when the milestone is not set
+		newMilestoneID = *formID
+	} else if formID == nil && form.Milestone.Has() {
+		newMilestoneID = 0
+	}
+	if ctx.Repo.Permission.CanWrite(unit.TypePullRequests) && issue.MilestoneID != newMilestoneID {
 		oldMilestoneID := issue.MilestoneID
-		issue.MilestoneID = form.Milestone
-		issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, form.Milestone)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
+		issue.MilestoneID = newMilestoneID
+		if newMilestoneID != 0 {
+			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, newMilestoneID)
+			if err != nil {
+				ctx.APIErrorInternal(err)
+				return
+			}
 		}
 		if err = issue_service.ChangeMilestoneAssign(ctx, issue, ctx.Doer, oldMilestoneID); err != nil {
 			ctx.APIErrorInternal(err)
@@ -861,7 +868,7 @@ func EditPullRequest(ctx *context.APIContext) {
 
 	// update allow edits
 	if form.AllowMaintainerEdit != nil {
-		if err := pull_service.SetAllowEdits(ctx, ctx.Doer, pr, *form.AllowMaintainerEdit); err != nil {
+		if err := pull_service.SetAllowEdits(ctx, ctx.Doer, ctx.Repo.Permission, pr, *form.AllowMaintainerEdit); err != nil {
 			if errors.Is(err, pull_service.ErrUserHasNoPermissionForAction) {
 				ctx.APIError(http.StatusForbidden, fmt.Sprintf("SetAllowEdits: %s", err))
 				return
@@ -1090,7 +1097,7 @@ func MergePullRequest(ctx *context.APIContext) {
 		message += "\n\n" + form.MergeMessageField
 	}
 
-	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
+	deleteBranchAfterMerge, err := pull_service.ShouldDeleteBranchAfterMerge(ctx, ctx.Doer, form.DeleteBranchAfterMerge, ctx.Repo.Repository, pr)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
