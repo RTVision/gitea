@@ -648,7 +648,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 				for _, pr := range syncedPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
 					if opts.NewCommitID != "" && opts.NewCommitID != objectFormat.EmptyObjectID().String() {
-						newMergeBase, err := pullSyncMergeBase(ctx, pr)
+						newMergeBase, err := pullSyncMergeBase(ctx, pr, pr.BaseBranch, pr.GetGitHeadRefName())
 						if err != nil {
 							log.Error("MergeBase %-v: %v", pr, err)
 						} else if pr.MergeBase != newMergeBase {
@@ -709,7 +709,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 	})
 }
 
-func pullSyncMergeBase(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+func pullSyncMergeBase(ctx context.Context, pr *issues_model.PullRequest, base, head string) (string, error) {
 	stack, err := issues_model.GetPullRequestStack(ctx, pr.ID)
 	if err != nil {
 		return "", err
@@ -717,7 +717,7 @@ func pullSyncMergeBase(ctx context.Context, pr *issues_model.PullRequest) (strin
 	if stack != nil && stack.State == issues_model.StackStateOpen {
 		return issues_model.StackComparisonBase(ctx, pr)
 	}
-	return git.MergeBase(ctx, pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
+	return git.MergeBase(ctx, pr.BaseRepo, base, head)
 }
 
 // checkIfPRContentChanged checks if diff to target branch has changed by push

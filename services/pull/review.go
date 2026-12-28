@@ -99,7 +99,7 @@ func SyncCodeComments(ctx context.Context, pr *issues_model.PullRequest) error {
 		return err
 	}
 
-	mergeBase, err := git.MergeBase(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, headCommitID) // the stored one can be from before the push
+	mergeBase, err := pullSyncMergeBase(ctx, pr, git.BranchPrefix+pr.BaseBranch, headCommitID) // the stored one can be from before the push
 	if errors.Is(err, util.ErrNotExist) {
 		mergeBase = pr.MergeBase
 	} else if err != nil {
