@@ -21,7 +21,7 @@ export function initImageViewer() {
 function showImageViewer(images: HTMLImageElement[], index: number) {
   const {i18n} = window.config;
   const dialog = createElementFromHTML<HTMLDialogElement>(html`
-    <dialog class="modal-dialog image-viewer" aria-label="${i18n.preview}">
+    <dialog class="modal-dialog image-viewer" aria-modal="true" aria-label="${i18n.preview}">
       <div class="flex-text-block tw-relative tw-p-2 tw-pr-12">
         <div class="flex-text-block tw-shrink-0">
           <button type="button" class="btn interact-bg tw-p-2" aria-label="${i18n.previous}" aria-keyshortcuts="ArrowLeft">${svgRaw('octicon-chevron-left', 20)}</button>

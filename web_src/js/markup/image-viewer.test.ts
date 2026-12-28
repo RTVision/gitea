@@ -24,6 +24,7 @@ test('navigate visible images across comments and attachment thumbnails', async 
   const link = document.querySelector<HTMLAnchorElement>('.thumbnails a')!;
   await userEvent.click(link.querySelector('img')!);
   const dialog = document.querySelector('dialog')!;
+  expect(dialog.ariaModal).toBe('true');
   const preview = dialog.querySelector('img')!;
   expect(preview.alt).toBe('Second');
   expect(dialog.textContent).toContain('2 / 3');
