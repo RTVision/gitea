@@ -315,7 +315,7 @@ func (entry *MergeQueueEntry) landings(build *MergeQueueBuild) []queuedLanding {
 // test-neutral files since the group was tested, or topped with a landing commit and tags.
 type MergeQueueLandingPush struct {
 	BaseSHA       string             // the base the landing was prepared on
-	Ref           string             // holds the commit the base moves to
+	HeadSHA       string             // the commit the base moves to
 	Builds        []*MergeQueueBuild // what each entry's pull requests land as
 	ExtraRefspecs []string           // tags, pushed atomically with the base
 }
@@ -327,9 +327,9 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry, reb
 	if last.StackOperationID != 0 {
 		baseBranch = last.BaseBranch // the top layer targets the layer below
 	}
-	source, lease, extra := last.GroupRef, entries[0].BaseSHA, []string(nil)
+	source, lease, extra := last.GroupHeadSHA, entries[0].BaseSHA, []string(nil)
 	if rebuild != nil {
-		source, lease, extra = rebuild.Ref, rebuild.BaseSHA, rebuild.ExtraRefspecs
+		source, lease, extra = rebuild.HeadSHA, rebuild.BaseSHA, rebuild.ExtraRefspecs
 	}
 	var landings []queuedLanding
 	for i, entry := range entries {

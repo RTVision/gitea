@@ -6,17 +6,13 @@ package repo
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
-	"strconv"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	pull_model "gitea.dev/models/pull"
-	"gitea.dev/models/renderhelper"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -185,21 +181,13 @@ func UpdateCommentContent(ctx *context.Context) {
 		}
 	}
 
-	var renderedContent template.HTML
-	if comment.Content != "" {
-		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository, renderhelper.RepoCommentOptions{
-			FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-		})
-		var err error
-		renderedContent, err = markdown.RenderString(rctx, comment.Content)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	if err := renderCodeComments(ctx, comment.Issue, issues_model.CommentList{comment}, restorePullFilesView(ctx).IsCommitView); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 
 	ctx.JSON(http.StatusOK, map[string]any{
-		"content":        commentContentHTML(ctx, renderedContent),
+		"content":        commentContentHTML(ctx, comment.RenderedContent),
 		"contentVersion": comment.ContentVersion,
 		"attachments":    attachmentsHTML(ctx, comment.Attachments, comment.Content),
 	})

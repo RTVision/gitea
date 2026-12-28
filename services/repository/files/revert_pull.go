@@ -13,7 +13,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/structs"
-	"gitea.dev/services/pull"
 )
 
 var ErrPullRevertUnavailable = errors.New("pull request cannot be reverted safely")
@@ -63,16 +62,12 @@ func RevertPullRequest(ctx reqctx.RequestContext, repo *repo_model.Repository, d
 	if err != nil || ancestor != pr.MergedCommitID {
 		return nil, fmt.Errorf("%w: merged revision is no longer in the target branch", ErrPullRevertUnavailable)
 	}
-	conflict, err := pull.AttemptThreeWayMerge(ctx, t.basePath, t.gitRepo, pr.MergedCommitID, opts.LastCommitID, originalBase, fmt.Sprintf("Revert pull request %d", pr.Index))
+	tree, conflict, _, err := git.MergeTree(ctx, t.gitRepo, opts.LastCommitID, originalBase, pr.MergedCommitID)
 	if err != nil {
 		return nil, err
 	}
 	if conflict {
 		return nil, fmt.Errorf("%w: revert conflicts with the target branch", ErrPullRevertUnavailable)
-	}
-	tree, err := t.WriteTree(ctx)
-	if err != nil {
-		return nil, err
 	}
 	head, err := t.GetCommit(ctx, opts.LastCommitID)
 	if err != nil {
@@ -81,5 +76,5 @@ func RevertPullRequest(ctx reqctx.RequestContext, repo *repo_model.Repository, d
 	if tree == head.TreeID.String() {
 		return nil, fmt.Errorf("%w: changes are already reverted", ErrPullRevertUnavailable)
 	}
-	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, opts)
+	return gitPatchCommitPush(ctx, t, repo, gitRepo, doer, tree, opts)
 }

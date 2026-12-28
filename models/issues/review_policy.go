@@ -7,7 +7,7 @@ import git_model "gitea.dev/models/git"
 
 // IsApprovalCandidate checks the stored review before checking current reviewer access.
 func (r *Review) IsApprovalCandidate(pb *git_model.ProtectedBranch) bool {
-	return r != nil && r.Type == ReviewTypeApprove && r.Official && !r.Dismissed && !(pb.IgnoreStaleApprovals && r.Stale)
+	return r != nil && r.Type == ReviewTypeApprove && r.Official && !r.Dismissed && (!r.Stale || pb.CountsStaleApprovals())
 }
 
 // GetGrantedApprovalsCountFromReviews applies the same approval predicates as

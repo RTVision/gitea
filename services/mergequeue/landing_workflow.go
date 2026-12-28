@@ -326,11 +326,11 @@ func (s *queueState) cancelLandingRun(ctx context.Context, runID int64) {
 // landingPush returns how the landing lands the group on base, and whether the rule still allows its landing commit.
 func (s *queueState) landingPush(ctx context.Context, group []*QueueEntry, base string) (*pull_service.MergeQueueLandingPush, bool, error) {
 	landing := s.landing
-	push := &pull_service.MergeQueueLandingPush{BaseSHA: base, Ref: landing.Builds[len(landing.Builds)-1].Ref, Builds: landing.Builds}
+	push := &pull_service.MergeQueueLandingPush{BaseSHA: base, HeadSHA: landing.Builds[len(landing.Builds)-1].HeadSHA, Builds: landing.Builds}
 	if landing.Outcome != pull_model.MergeQueueLandingCommit {
 		return push, true, nil
 	}
-	push.Ref = landing.RefPrefix() + "landing"
+	push.HeadSHA = landing.LandingSHA
 	if landing.Committed() { // its workflow may have applied it, as SubmitLanding validated it
 		for _, tag := range landing.Tags {
 			push.ExtraRefspecs = append(push.ExtraRefspecs, landing.RefPrefix()+"tags/"+tag+":"+git.TagPrefix+tag)
