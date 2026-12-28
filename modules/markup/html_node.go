@@ -161,6 +161,9 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 				{Key: "href", Val: ctx.RenderHelper.ResolveLink(imgSrcOrigin, LinkTypeDefault)},
 				{Key: "target", Val: "_blank"},
 			}}
+			if !RenderBehaviorForTesting.DisableAdditionalAttributes {
+				wrapper.Attr = append(wrapper.Attr, ctx.RenderInternal.NodeSafeAttr("class", "image-link"))
+			}
 			parent := linkNode.Parent
 			linkNext := linkNode.NextSibling
 			parent.RemoveChild(linkNode)
