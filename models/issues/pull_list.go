@@ -166,6 +166,7 @@ var ErrQueuedPullHead = util.ErrorWrapTranslatable(util.ErrPermissionDenied, "re
 
 func CheckBranchNotQueuedForMerge(ctx context.Context, repoID int64, branch string) error {
 	queued, err := unmergedPullRequestsByHead(ctx, repoID, branch).
+		And("pull_request.base_repo_id = ?", repoID).
 		And(builder.In("pull_request.id", builder.Select("pull_id").From("pull_merge_queue_entry")).
 			Or(builder.In("pull_request.id", builder.Select("pull_id").From("pull_merge_queue_member")))).
 		Exist()
