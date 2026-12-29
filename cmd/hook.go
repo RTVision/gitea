@@ -186,8 +186,10 @@ func runHookPreReceive(ctx context.Context, c *cli.Command) error {
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	userID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -223,11 +225,6 @@ func runHookPreReceive(ctx context.Context, c *cli.Command) error {
 	}
 
 	for scanner.Scan() {
-		// TODO: support news feeds for wiki
-		if isWiki {
-			continue
-		}
-
 		oldCommitID, newCommitID, refFullName, ok := parseGitHookCommitRefLine(scanner.Text())
 		if !ok {
 			continue
@@ -313,8 +310,10 @@ func runHookPostReceive(ctx context.Context, c *cli.Command) error {
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -435,6 +434,7 @@ func runHookProcReceive(ctx context.Context, c *cli.Command) error {
 	isWiki, _ := strconv.ParseBool(os.Getenv(repo_module.EnvRepoIsWiki))
 	repoName := os.Getenv(repo_module.EnvRepoName)
 	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
+	repoID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvRepoID), 10, 64)
 
 	// 1. Version and features negotiation.
 	// S: PKT-LINE(version=1\0push-options atomic...) / PKT-LINE(version=1\n)
@@ -506,6 +506,7 @@ func runHookProcReceive(ctx context.Context, c *cli.Command) error {
 	// S: ... ...
 	// S: flush-pkt
 	hookOptions := private.HookOptions{
+		RepoID: repoID,
 		IsWiki: isWiki,
 
 		GitPushOptions: make(map[string]string),

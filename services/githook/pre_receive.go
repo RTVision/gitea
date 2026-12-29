@@ -118,6 +118,13 @@ func CheckCanCreatePullRequest(doer *user_model.User, perm access_model.Permissi
 
 // PreReceive checks whether the pushed refs are acceptable
 func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
+	if opts.IsWiki { // the other checks are for the code repository
+		if !opts.Permission.CanWrite(unit.TypeWiki) {
+			return util.NewPermissionDeniedErrorf("User permission denied for writing.")
+		}
+		return nil
+	}
+
 	ourCtx := &preReceiveContext{
 		Context:        ctx,
 		ReceiveOptions: opts,
@@ -180,43 +187,36 @@ func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, 
 	emptyID := git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
 	isDeletingBranch := newCommitID == emptyID
 	isUpdate := oldCommitID != emptyID
-	if !ctx.IsWiki {
-		if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, refFullName); err != nil {
-			return fmt.Errorf("Unable to check merge queue ref: %v", err)
-		} else if owned {
-			return util.NewPermissionDeniedErrorf("Branch %s is reserved for the merge queue", branchName)
+	if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, refFullName); err != nil {
+		return fmt.Errorf("Unable to check merge queue ref: %v", err)
+	} else if owned {
+		return util.NewPermissionDeniedErrorf("Branch %s is reserved for the merge queue", branchName)
+	}
+	if isUpdate && ctx.PullRequestID == 0 {
+		if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
+			return err
 		}
-		if isUpdate && ctx.PullRequestID == 0 {
-			if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
-				return err
+	}
+	if isDeletingBranch {
+		if err := issues_model.CheckStackBranchMutation(ctx, repo.ID, branchName); err != nil {
+			if errors.Is(err, issues_model.ErrBranchInStack) {
+				return util.NewPermissionDeniedErrorf("%s", err)
 			}
-		}
-		if isDeletingBranch {
-			if err := issues_model.CheckStackBranchMutation(ctx, repo.ID, branchName); err != nil {
-				if errors.Is(err, issues_model.ErrBranchInStack) {
-					return util.NewPermissionDeniedErrorf("%s", err)
-				}
-				return fmt.Errorf("Unable to check stack branch: %w", err)
-			}
-		}
-		if mirror, err := issues_model.IsStackMirrorBranch(ctx, repo.ID, branchName); err != nil {
 			return fmt.Errorf("Unable to check stack branch: %w", err)
-		} else if mirror {
-			return util.NewPermissionDeniedErrorf("%s", issues_model.ErrStackMirrorBranch)
 		}
-		if !isUpdate && !isDeletingBranch {
-			if err := ctx.checkNameNotReserved(branchName, refFullName); err != nil {
-				return err
-			}
+	}
+	if mirror, err := issues_model.IsStackMirrorBranch(ctx, repo.ID, branchName); err != nil {
+		return fmt.Errorf("Unable to check stack branch: %w", err)
+	} else if mirror {
+		return util.NewPermissionDeniedErrorf("%s", issues_model.ErrStackMirrorBranch)
+	}
+	if !isUpdate && !isDeletingBranch {
+		if err := ctx.checkNameNotReserved(branchName, refFullName); err != nil {
+			return err
 		}
 	}
 
-	defaultBranch := repo.DefaultBranch
-	if ctx.IsWiki && repo.DefaultWikiBranch != "" {
-		defaultBranch = repo.DefaultWikiBranch
-	}
-
-	if isDeletingBranch && branchName == defaultBranch {
+	if isDeletingBranch && branchName == repo.DefaultBranch {
 		return util.NewPermissionDeniedErrorf("Branch %s is the default branch and cannot be deleted", branchName)
 	}
 	if isDeletingBranch && branchName == repo.GetPullRequestTargetBranch(ctx) {
@@ -253,7 +253,7 @@ func checkBranchUpdate(ctx *preReceiveContext, oldCommitID, newCommitID string, 
 		return nil
 	}
 
-	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue
+	requiresMergeQueue := isUpdate && protectBranch.RequireMergeQueue
 	skipsMergeQueue := requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin())
 
 	// 2. Disallow force pushes to protected branches
