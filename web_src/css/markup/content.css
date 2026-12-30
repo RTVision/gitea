@@ -544,6 +544,6 @@ the manually written code-block elements on "packages" pages don't have the cont
   max-width: none;
 }
 
-.image-viewer > img {
+.image-viewer img {
   height: calc(94dvh - 4rem);
 }

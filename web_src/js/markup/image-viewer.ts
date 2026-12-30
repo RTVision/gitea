@@ -22,21 +22,23 @@ function showImageViewer(images: HTMLImageElement[], index: number) {
   const {i18n} = window.config;
   const dialog = createElementFromHTML<HTMLDialogElement>(html`
     <dialog class="modal-dialog image-viewer" aria-modal="true" aria-label="${i18n.preview}">
-      <div class="flex-text-block tw-relative tw-p-2 tw-pr-12">
-        <div class="flex-text-block tw-shrink-0">
-          <button type="button" class="btn interact-bg tw-p-2" aria-label="${i18n.previous}" aria-keyshortcuts="ArrowLeft">${svgRaw('octicon-chevron-left', 20)}</button>
-          <span aria-live="polite" class="tw-tabular-nums"></span>
-          <button type="button" class="btn interact-bg tw-p-2" aria-label="${i18n.next}" aria-keyshortcuts="ArrowRight">${svgRaw('octicon-chevron-right', 20)}</button>
-        </div>
+      <div class="flex-text-block tw-relative tw-h-14 tw-pl-4 tw-pr-12">
+        <span aria-live="polite" class="tw-shrink-0 tw-tabular-nums"></span>
         <a class="tw-truncate" target="_blank" rel="noopener noreferrer"></a>
         <button type="button" class="close-modal"></button>
       </div>
-      <img class="tw-block tw-mx-auto tw-max-w-full tw-object-contain">
+      <div class="tw-flex tw-items-center">
+        <button type="button" class="btn interact-bg tw-shrink-0 tw-rounded-full tw-p-3" aria-label="${i18n.previous}" aria-keyshortcuts="ArrowLeft">${svgRaw('octicon-chevron-left', 24)}</button>
+        <img class="tw-min-w-0 tw-flex-1 tw-object-contain">
+        <button type="button" class="btn interact-bg tw-shrink-0 tw-rounded-full tw-p-3" aria-label="${i18n.next}" aria-keyshortcuts="ArrowRight">${svgRaw('octicon-chevron-right', 24)}</button>
+      </div>
     </dialog>
   `);
   const preview = dialog.querySelector('img')!;
   const original = dialog.querySelector('a')!;
   const counter = dialog.querySelector('span')!;
+  const previous = dialog.querySelector('[aria-keyshortcuts="ArrowLeft"]')!;
+  const next = dialog.querySelector('[aria-keyshortcuts="ArrowRight"]')!;
 
   function display(offset: number) {
     index = (index + offset + images.length) % images.length;
@@ -49,8 +51,8 @@ function showImageViewer(images: HTMLImageElement[], index: number) {
   }
 
   if (images.length > 1) {
-    dialog.querySelector('[aria-keyshortcuts="ArrowLeft"]')!.addEventListener('click', () => display(-1));
-    dialog.querySelector('[aria-keyshortcuts="ArrowRight"]')!.addEventListener('click', () => display(1));
+    previous.addEventListener('click', () => display(-1));
+    next.addEventListener('click', () => display(1));
     dialog.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -58,7 +60,9 @@ function showImageViewer(images: HTMLImageElement[], index: number) {
       display(e.key === 'ArrowLeft' ? -1 : 1);
     });
   } else {
-    counter.parentElement!.remove();
+    previous.remove();
+    next.remove();
+    counter.remove();
   }
   display(0);
   showModal(dialog);
