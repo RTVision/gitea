@@ -205,3 +205,10 @@ func TestPullRequestStackPublicOnlyToken(t *testing.T) {
 	converted := ToAPIPullRequest(ctx, pr, ctx.Doer)
 	require.NotNil(t, converted.Stack)
 }
+
+func TestToChangedBinaryFile(t *testing.T) {
+	assert.Equal(t, "changed", ToChangedFile(&gitdiff.DiffFile{
+		Type:  gitdiff.DiffFileChange,
+		IsBin: true,
+	}, &repo_model.Repository{}, "").Status)
+}
