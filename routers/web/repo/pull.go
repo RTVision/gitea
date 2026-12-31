@@ -466,9 +466,13 @@ func (prInfo *pullRequestViewInfo) prepareViewFillCompareInfo(ctx *context.Conte
 	prInfo.setTemplateDataMergeTarget(ctx)
 }
 
-func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.Context) {
+func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.Context, repo *repo_model.Repository, permission access_model.Permission) {
 	headCommitID := prInfo.CompareInfo.HeadCommitID
 	if headCommitID == "" {
+		return
+	}
+
+	if repo.ID != ctx.Repo.Repository.ID && (!permission.CanRead(unit.TypeCode) || !permission.CanRead(unit.TypePullRequests)) {
 		return
 	}
 
@@ -480,14 +484,14 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		pbRequiredContexts = prInfo.ProtectedBranchRule.StatusCheckContexts
 	}
 
-	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
+	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, repo.ID, headCommitID)
 	if err != nil {
 		log.Error("GetLatestPullCommitStatuses: %v", err)
 	}
 
 	// Effective required contexts = branch-protection contexts + required scoped workflow checks.
 	requiredContexts := pbRequiredContexts
-	if effective, err := pull_service.EffectiveRequiredContexts(ctx, ctx.Repo.Repository, prInfo.ProtectedBranchRule); err != nil {
+	if effective, err := pull_service.EffectiveRequiredContexts(ctx, repo, prInfo.ProtectedBranchRule); err != nil {
 		log.Error("EffectiveRequiredContexts: %v", err)
 	} else {
 		requiredContexts = effective
@@ -508,9 +512,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 
 	statusCheckData := &pullCommitStatusCheckData{}
 	data.StatusCheckData = statusCheckData
-	statusCheckData.ApproveLink = fmt.Sprintf("%s/actions/approve-all-checks?commit_id=%s", ctx.Repo.Repository.Link(), headCommitID)
+	statusCheckData.ApproveLink = fmt.Sprintf("%s/actions/approve-all-checks?commit_id=%s", repo.Link(), headCommitID)
 
-	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, ctx.Repo.Repository.ID, headCommitID)
+	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, repo.ID, headCommitID)
 	if err != nil {
 		log.Error("GetRunsFromCommitStatuses: %v", err)
 	}
@@ -520,7 +524,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		}
 	}
 	if statusCheckData.RequireApprovalRunCount > 0 {
-		statusCheckData.CanApprove = ctx.Repo.Permission.CanWrite(unit.TypeActions)
+		statusCheckData.CanApprove = permission.CanWrite(unit.TypeActions)
 	}
 
 	statusCheckData.groupStatuses(commitStatuses, requiredContexts, actions_module.GetCommitActionsStatusMap(ctx, commitStatuses), ctx.Locale)

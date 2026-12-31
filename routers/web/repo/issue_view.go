@@ -898,13 +898,22 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	prInfo.ProtectedBranchRule = rule
-	if rule != nil {
-		rule.Repo, err = repo_model.GetRepositoryByID(ctx, policyRepoID)
+	policyRepo, policyPerm := ctx.Repo.Repository, ctx.Repo.Permission
+	if policyRepoID != policyRepo.ID {
+		policyRepo, err = repo_model.GetRepositoryByID(ctx, policyRepoID)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
+		policyPerm, err = access_model.GetDoerRepoPermission(ctx, policyRepo, ctx.Doer)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
+	prInfo.ProtectedBranchRule = rule
+	if rule != nil {
+		rule.Repo = policyRepo
 	}
 	if rule != nil && rule.RequireMergeQueue && !prInfo.isStacked && !pull.HasMerged {
 		data.MergeQueueLink = ctx.Repo.RepoLink + "/queue/" + util.PathEscapeSegments(pull.BaseBranch)
@@ -920,7 +929,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 			return
 		}
 	}
-	prInfo.prepareMergeBoxStatusCheckData(ctx)
+	prInfo.prepareMergeBoxStatusCheckData(ctx, policyRepo, policyPerm)
 	if ctx.Written() {
 		return
 	}
@@ -944,13 +953,8 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	}
 
 	isRepoAdmin := ctx.Repo.Permission.IsAdmin()
-	if pb := prInfo.ProtectedBranchRule; pb != nil && pb.RepoID != ctx.Repo.Repository.ID {
-		permission, err := access_model.GetDoerRepoPermission(ctx, pb.Repo, ctx.Doer)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		isRepoAdmin = permission.IsAdmin()
+	if rule != nil {
+		isRepoAdmin = policyPerm.IsAdmin()
 	}
 
 	// admin can merge without checks, writer can merge when checks succeed
