@@ -6,8 +6,10 @@ package convert
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -18,6 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/cachegroup"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
@@ -26,6 +29,14 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/gitdiff"
 )
+
+func toStatusCheckState(statuses []*git_model.CommitStatus) *commitstatus.CommitStatusState {
+	combined := git_model.CalcCommitStatus(slices.DeleteFunc(slices.Clone(statuses), git_model.IsWorkflowDispatchStatus))
+	if combined == nil {
+		return nil
+	}
+	return &combined.State
+}
 
 func toAPIAutoMerge(ctx context.Context, autoMerge *pull_model.AutoMerge) *api.PullRequestAutoMerge {
 	commitTitle, commitMessage, _ := strings.Cut(autoMerge.Message, "\n\n")
@@ -308,6 +319,15 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		}
 	}
 
+	if apiPullRequest.Head.Sha != "" {
+		statuses, err := git_model.GetLatestCommitStatus(ctx, pr.BaseRepoID, apiPullRequest.Head.Sha, db.ListOptionsAll)
+		if err != nil {
+			log.Error("GetLatestCommitStatus[%d, %s]: %v", pr.BaseRepoID, apiPullRequest.Head.Sha, err)
+		} else {
+			apiPullRequest.StatusCheckState = toStatusCheckState(statuses)
+		}
+	}
+
 	if pr.HasMerged {
 		apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
 		apiPullRequest.MergedCommitID = &pr.MergedCommitID
@@ -550,6 +570,19 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		}
 
 		apiPullRequests = append(apiPullRequests, apiPullRequest)
+	}
+
+	headSHAs := container.FilterSlice(apiPullRequests, func(apiPullRequest *api.PullRequest) (string, bool) {
+		return apiPullRequest.Head.Sha, apiPullRequest.Head.Sha != ""
+	})
+	if len(headSHAs) > 0 {
+		statusMap, err := git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, baseRepo.ID, headSHAs)
+		if err != nil {
+			return nil, err
+		}
+		for _, apiPullRequest := range apiPullRequests {
+			apiPullRequest.StatusCheckState = toStatusCheckState(statusMap[apiPullRequest.Head.Sha])
+		}
 	}
 
 	return apiPullRequests, nil
