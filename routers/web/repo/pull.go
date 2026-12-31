@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	actions_model "gitea.dev/models/actions"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -339,6 +340,22 @@ type pullMergeBoxData struct {
 	WorkInProgressSection *pullMergeBoxSection
 }
 
+// FaviconStatus is the status badge of the page's favicon, like GitHub shows it
+func (d *pullMergeBoxData) FaviconStatus() string {
+	switch {
+	case d.IsQueued:
+		return "merge-queue"
+	case d.StatusCheckData == nil:
+		return ""
+	case d.StatusCheckData.count(statusCheckFailing, statusCheckCancelled) > 0:
+		return actions_model.StatusFailure.String()
+	case !d.StatusCheckData.AllPassed():
+		return actions_model.StatusWaiting.String()
+	default:
+		return actions_model.StatusSuccess.String()
+	}
+}
+
 // MergeFailureMessage is hook output, shown only to those who could merge
 func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
 	if !d.hasPermToMerge || comment.CommentMetaData == nil {
@@ -449,9 +466,13 @@ func (prInfo *pullRequestViewInfo) prepareViewFillCompareInfo(ctx *context.Conte
 	prInfo.setTemplateDataMergeTarget(ctx)
 }
 
-func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.Context) {
+func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.Context, repo *repo_model.Repository, permission access_model.Permission) {
 	headCommitID := prInfo.CompareInfo.HeadCommitID
 	if headCommitID == "" {
+		return
+	}
+
+	if repo.ID != ctx.Repo.Repository.ID && (!permission.CanRead(unit.TypeCode) || !permission.CanRead(unit.TypePullRequests)) {
 		return
 	}
 
@@ -463,14 +484,14 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		pbRequiredContexts = prInfo.ProtectedBranchRule.StatusCheckContexts
 	}
 
-	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, ctx.Repo.Repository.ID, prInfo.CompareInfo.HeadCommitID)
+	commitStatuses, err := pull_service.GetLatestPullCommitStatuses(ctx, repo.ID, headCommitID)
 	if err != nil {
 		log.Error("GetLatestPullCommitStatuses: %v", err)
 	}
 
 	// Effective required contexts = branch-protection contexts + required scoped workflow checks.
 	requiredContexts := pbRequiredContexts
-	if effective, err := pull_service.EffectiveRequiredContexts(ctx, ctx.Repo.Repository, prInfo.ProtectedBranchRule); err != nil {
+	if effective, err := pull_service.EffectiveRequiredContexts(ctx, repo, prInfo.ProtectedBranchRule); err != nil {
 		log.Error("EffectiveRequiredContexts: %v", err)
 	} else {
 		requiredContexts = effective
@@ -491,9 +512,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 
 	statusCheckData := &pullCommitStatusCheckData{}
 	data.StatusCheckData = statusCheckData
-	statusCheckData.ApproveLink = fmt.Sprintf("%s/actions/approve-all-checks?commit_id=%s", ctx.Repo.Repository.Link(), headCommitID)
+	statusCheckData.ApproveLink = fmt.Sprintf("%s/actions/approve-all-checks?commit_id=%s", repo.Link(), headCommitID)
 
-	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, ctx.Repo.Repository.ID, headCommitID)
+	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, repo.ID, headCommitID)
 	if err != nil {
 		log.Error("GetRunsFromCommitStatuses: %v", err)
 	}
@@ -503,7 +524,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxStatusCheckData(ctx *context.C
 		}
 	}
 	if statusCheckData.RequireApprovalRunCount > 0 {
-		statusCheckData.CanApprove = ctx.Repo.Permission.CanWrite(unit.TypeActions)
+		statusCheckData.CanApprove = permission.CanWrite(unit.TypeActions)
 	}
 
 	statusCheckData.groupStatuses(commitStatuses, requiredContexts, actions_module.GetCommitActionsStatusMap(ctx, commitStatuses), ctx.Locale)
@@ -1257,15 +1278,8 @@ func MergePullRequest(ctx *context.Context) {
 	}
 	log.Trace("Pull request merged: %d", pr.ID)
 
-	// FIXME: calling it here is wrong.
-	// 1. the ctx might have been canceled ("Merge" might take a very long time and the user closes their browser)
-	// 2. it is inconsistent with API/AutoMerge which all miss the call
-	if err := stopTimerIfAvailable(ctx, ctx.Doer, issue); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	if deleteBranchAfterMerge {
+		// FIXME: the ctx might have been canceled ("Merge" might take a very long time and the user closes their browser)
 		deleteBranchAfterMergeAndFlashMessage(ctx, pr.ID)
 	}
 	ctx.JSONRedirect(issue.Link())

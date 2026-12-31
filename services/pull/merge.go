@@ -939,7 +939,8 @@ func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 // MergedManually mark pr as merged manually
 func MergedManually(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, baseGitRepo *git.Repository, mergeCommitRef string) error {
 	return globallock.LockAndDo(ctx, getPullWorkingLockKey(pr.ID), func(ctx context.Context) error {
-		return db.WithTx(ctx, func(ctx context.Context) error {
+		var stopwatchFinished bool
+		err := db.WithTx(ctx, func(ctx context.Context) error {
 			stack, err := issues_model.GetPullRequestStack(ctx, pr.ID)
 			if err != nil {
 				return err
@@ -987,7 +988,7 @@ func MergedManually(ctx context.Context, pr *issues_model.PullRequest, doer *use
 				return util.NewInvalidArgumentErrorf("commit not found in base branch")
 			}
 
-			_, err = MarkAsMerged(ctx, pr, mergeCommitRef, timeutil.TimeStamp(commit.Author.When.Unix()), doer, issues_model.PullRequestStatusManuallyMerged)
+			_, stopwatchFinished, err = markAsMerged(ctx, pr, mergeCommitRef, timeutil.TimeStamp(commit.Author.When.Unix()), doer, issues_model.PullRequestStatusManuallyMerged)
 			if err != nil {
 				return err
 			}
@@ -996,6 +997,10 @@ func MergedManually(ctx context.Context, pr *issues_model.PullRequest, doer *use
 			}
 			return nil
 		})
+		if err == nil && stopwatchFinished {
+			notify_service.StopwatchChanged(ctx, doer)
+		}
+		return err
 	})
 }
 
@@ -1009,8 +1014,16 @@ func MergedManually(ctx context.Context, pr *issues_model.PullRequest, doer *use
 // If failure occurs in step 1/2/3: the pull request is still open, the base repo is not changed, the doer can start a new merge.
 // If failure occurs in step 4: the pull request can be marked as merged by the merged commit ID stored in it later.
 func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommitID string, mergedTimeStamp timeutil.TimeStamp, merger *user_model.User, mergeStatus issues_model.PullRequestStatus) (bool, error) {
+	merged, stopwatchFinished, err := markAsMerged(ctx, pr, mergedCommitID, mergedTimeStamp, merger, mergeStatus)
+	if stopwatchFinished {
+		notify_service.StopwatchChanged(ctx, merger)
+	}
+	return merged, err
+}
+
+func markAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommitID string, mergedTimeStamp timeutil.TimeStamp, merger *user_model.User, mergeStatus issues_model.PullRequestStatus) (merged, stopwatchFinished bool, err error) {
 	if pr.HasMerged {
-		return false, fmt.Errorf("PullRequest[%d] already merged", pr.Index)
+		return false, false, fmt.Errorf("PullRequest[%d] already merged", pr.Index)
 	}
 
 	pr.HasMerged = true
@@ -1023,7 +1036,7 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 	pr.ConflictedFiles = []string{}
 
 	if pr.MergedCommitID == "" || pr.MergedUnix == 0 || pr.Merger == nil {
-		return false, fmt.Errorf("unable to merge PullRequest[%d], some required fields are empty", pr.Index)
+		return false, false, fmt.Errorf("unable to merge PullRequest[%d], some required fields are empty", pr.Index)
 	}
 
 	wasAutoMerged := false
@@ -1057,6 +1070,9 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 		if _, err := issues_model.SetIssueAsClosed(ctx, pr.Issue, pr.Merger, true); err != nil {
 			return false, fmt.Errorf("ChangeIssueStatus: %w", err)
 		}
+		if stopwatchFinished, err = issues_model.FinishIssueStopwatch(ctx, pr.Merger, pr.Issue); err != nil {
+			return false, err
+		}
 
 		// We need to save all of the data used to compute this merge as it may have already been changed by checkPullRequestBranchMergeable. FIXME: need to set some state to prevent checkPullRequestBranchMergeable from running whilst we are merging.
 		if cnt, err := db.GetEngine(ctx).Where("id = ?", pr.ID).
@@ -1070,10 +1086,8 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 
 		return true, nil
 	})
-	if err != nil {
-		return false, err
-	} else if !ok {
-		return false, err
+	if err != nil || !ok {
+		return false, false, err
 	}
 	if err := git.UpdateRef(ctx, pr.Issue.Repo, git.MergedRefNameFromPullIndex(pr.Index).String(), pr.MergedCommitID); err != nil {
 		log.Error("UpdateRef for merged head: %v", err)
@@ -1087,7 +1101,7 @@ func MarkAsMerged(ctx context.Context, pr *issues_model.PullRequest, mergedCommi
 		// the merge has succeeded, so any other errors are not critical (the merge can't be undone), just log them
 		log.Error("markAsMergedPostProcess: %v", err)
 	}
-	return true, nil
+	return true, stopwatchFinished, nil
 }
 
 func ShouldDeleteBranchAfterMerge(ctx context.Context, doer *user_model.User, userOption *bool, repo *repo_model.Repository, pr *issues_model.PullRequest) (bool, error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/json" //nolint:depguard // RawMessage preserves the durable operation journal in the API.
 	"time"
 
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/optional"
 )
 
@@ -103,6 +104,9 @@ type PullRequest struct {
 	// Whether the pull request can be merged now, omitted in lists
 	// enum: ["clean","dirty","blocked","unknown"]
 	MergeableState string `json:"mergeable_state,omitempty"`
+	// The combined state of the latest status checks, null if there are none
+	// enum: ["pending","success","failure"]
+	StatusCheckState *commitstatus.CommitStatusState `json:"status_check_state"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
 	AutoMerge *PullRequestAutoMerge `json:"auto_merge"`
 	// Whether the pull request has been merged

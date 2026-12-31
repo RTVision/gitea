@@ -8,6 +8,7 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -15,6 +16,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/structs"
 	"gitea.dev/services/contexttest"
@@ -31,12 +34,23 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
 	assert.NoError(t, pr.LoadAttributes(t.Context()))
 	assert.NoError(t, pr.LoadIssue(t.Context()))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	headSHA := git.MustIDFromString("4a357436d925b5c974181ff12a994538ddc5a269")
+	require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
+		Repo: headRepo, Creator: doer, SHA: headSHA,
+		CommitStatus: &git_model.CommitStatus{Context: "ci", State: commitstatus.CommitStatusSuccess},
+	}))
+	require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
+		Repo: headRepo, Creator: user_model.NewActionsUser(), SHA: headSHA,
+		CommitStatus: &git_model.CommitStatus{Context: "ci (workflow_dispatch)", State: commitstatus.CommitStatusFailure},
+	}))
 	apiPullRequest := ToAPIPullRequest(t.Context(), pr, nil)
 	assert.NotNil(t, apiPullRequest)
+	assert.Equal(t, new(commitstatus.CommitStatusSuccess), apiPullRequest.StatusCheckState)
 	assert.Equal(t, &structs.PRBranchInfo{
 		Name:       "branch1",
 		Ref:        "refs/pull/2/head",
-		Sha:        "4a357436d925b5c974181ff12a994538ddc5a269",
+		Sha:        headSHA.String(),
 		RepoID:     1,
 		Repository: ToRepo(t.Context(), headRepo, access_model.Permission{AccessMode: perm.AccessModeRead}),
 	}, apiPullRequest.Head)
@@ -53,16 +67,16 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.Nil(t, apiPullRequest.Head.Repository)
 	assert.EqualValues(t, -1, apiPullRequest.Head.RepoID)
 
-	apiPullRequests, err := ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr}, nil)
+	apiPullRequests, err := ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr, pr}, nil)
 	assert.NoError(t, err)
-	assert.Len(t, apiPullRequests, 1)
+	assert.Len(t, apiPullRequests, 2)
 	assert.NotNil(t, apiPullRequests[0])
 	assert.Nil(t, apiPullRequests[0].Head.Repository)
 	assert.EqualValues(t, -1, apiPullRequests[0].Head.RepoID)
+	assert.Equal(t, new(commitstatus.CommitStatusSuccess), apiPullRequests[1].StatusCheckState)
 
 	pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	pr.Flow, pr.Index = issues_model.PullRequestFlowAGit, 100000
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	assert.NoError(t, pull_model.ScheduleAutoMerge(t.Context(), doer, pr.ID, repo_model.MergeStyleSquash, "the title\n\nthe body", false))
 	expected := &structs.PullRequestAutoMerge{
 		EnabledBy:     ToUser(t.Context(), doer, nil),
@@ -187,12 +201,21 @@ func TestPullRequestStackPublicOnlyToken(t *testing.T) {
 		&issues_model.StackEntry{StackID: stack.ID, PullRequestID: 3, Position: 2, ParentPullRequestID: pr.ID},
 		&issues_model.StackBranchClaim{StackID: stack.ID, PullRequestID: pr.ID, BranchKey: issues_model.StackBranchKey(pr.HeadRepoID, pr.HeadBranch)},
 	))
+	trunk := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: stack.RepoID})
+	headSHA := git.MustIDFromString("985f0301dba5e7b34be866819cd15ad3d8f508ee")
+	require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+		Repo: trunk, Creator: ctx.Doer, SHA: headSHA,
+		CommitStatus: &git_model.CommitStatus{Context: "ci", State: commitstatus.CommitStatusFailure},
+	}))
 	for _, ownerID := range []int64{13, 12} {
 		_, err := db.GetEngine(ctx).ID(ownerID).Cols("visibility").Update(&user_model.User{Visibility: structs.VisibleTypeLimited})
 		require.NoError(t, err)
 		converted := ToAPIPullRequest(ctx, pr, ctx.Doer)
 		require.NotNil(t, converted)
 		assert.Nil(t, converted.Stack, "hidden member and trunk repositories must not appear through another PR")
+		if ownerID == trunk.OwnerID {
+			assert.Nil(t, converted.StatusCheckState)
+		}
 		payload := ToPayloadPullRequest(ctx, pr, ctx.Doer)
 		require.NotNil(t, payload)
 		assert.Nil(t, payload.Stack, "webhook conversion retains the doer stack visibility checks")
@@ -204,6 +227,11 @@ func TestPullRequestStackPublicOnlyToken(t *testing.T) {
 	ctx.Doer.ExtDoerData = nil
 	converted := ToAPIPullRequest(ctx, pr, ctx.Doer)
 	require.NotNil(t, converted.Stack)
+	assert.Equal(t, new(commitstatus.CommitStatusFailure), converted.StatusCheckState)
+	list, err := ToAPIPullRequests(ctx, pr.BaseRepo, ctx.Repo.Permission, issues_model.PullRequestList{pr}, ctx.Doer)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, converted.StatusCheckState, list[0].StatusCheckState)
 }
 
 func TestToChangedBinaryFile(t *testing.T) {

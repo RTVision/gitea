@@ -399,12 +399,15 @@ func attachPullStackData(ctx *context.Context) {
 func (prInfo *pullRequestViewInfo) prepareStackMergeBox(ctx *context.Context) {
 	header, _ := ctx.Data["PullStackHeader"].(*pullStackHeaderData)
 	pull := prInfo.issue.PullRequest
-	if header == nil || pull.HasMerged {
+	if pull.HasMerged || (header == nil && !prInfo.isStacked) {
 		return
 	}
 	data := prInfo.MergeBoxData
 	data.MergeFormProps = nil
 	data.IsMergeStateClean = false
+	if header == nil {
+		return
+	}
 	data.mergeBlockers = append([]template.HTML{ctx.Locale.Tr("repo.pulls.stack_merge_disabled", header.Stack.ID)}, data.mergeBlockers...)
 	data.ShowUpdatePullInfo = data.ShowUpdatePullInfo && pull_service.CheckStackUpdateByMerge(ctx, pull) == nil
 	if data.ShowUpdatePullInfo {

@@ -4,6 +4,7 @@
 package pull
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	notify_service "gitea.dev/services/notify"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,6 +173,17 @@ func TestStackMergeabilityCheckWakesOperation(t *testing.T) {
 	assert.True(t, queued, "mergeability completion must wake the stack after its process context is cancelled")
 }
 
+type stackStopwatchCollector struct {
+	notify_service.NullNotifier
+	inTransaction []bool
+}
+
+func (n *stackStopwatchCollector) StopwatchChanged(ctx context.Context, _ *user_model.User) {
+	if n.inTransaction != nil {
+		n.inTransaction = append(n.inTransaction, db.InTransaction(ctx))
+	}
+}
+
 func TestStackManualMergeSerializesReservation(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
@@ -215,7 +228,14 @@ func TestStackManualMergeSerializesReservation(t *testing.T) {
 	stack, err = issues_model.GetStackByID(ctx, stack.ID)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, stack.Revision, "failed manual merge rolls back reservation fence")
+	require.NoError(t, pr.LoadIssue(ctx))
+	_, err = issues_model.CreateIssueStopwatch(ctx, actor, pr.Issue)
+	require.NoError(t, err)
+	collector := &stackStopwatchCollector{inTransaction: []bool{}}
+	notify_service.RegisterNotifier(collector)
+	t.Cleanup(func() { collector.inTransaction = nil })
 	require.NoError(t, MergedManually(ctx, pr, actor, gitRepo, head))
+	assert.Equal(t, []bool{false}, collector.inTransaction, "publish once after the stack transaction commits")
 	stack, err = issues_model.GetStackByID(ctx, stack.ID)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, stack.Revision)

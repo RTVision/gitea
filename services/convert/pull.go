@@ -6,6 +6,7 @@ package convert
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	git_model "gitea.dev/models/git"
@@ -15,9 +16,11 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/cachegroup"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
@@ -26,6 +29,14 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/gitdiff"
 )
+
+func toStatusCheckState(statuses []*git_model.CommitStatus) *commitstatus.CommitStatusState {
+	combined := git_model.CalcCommitStatus(slices.DeleteFunc(slices.Clone(statuses), git_model.IsWorkflowDispatchStatus))
+	if combined == nil {
+		return nil
+	}
+	return &combined.State
+}
 
 func toAPIAutoMerge(ctx context.Context, autoMerge *pull_model.AutoMerge) *api.PullRequestAutoMerge {
 	commitTitle, commitMessage, _ := strings.Cut(autoMerge.Message, "\n\n")
@@ -308,6 +319,12 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		}
 	}
 
+	if apiPullRequest.Head.Sha != "" {
+		if err := setPullRequestStatusCheckStates(ctx, issues_model.PullRequestList{pr}, []*api.PullRequest{apiPullRequest}, doer); err != nil {
+			log.Error("setPullRequestStatusCheckStates[%d]: %v", pr.ID, err)
+		}
+	}
+
 	if pr.HasMerged {
 		apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
 		apiPullRequest.MergedCommitID = &pr.MergedCommitID
@@ -552,7 +569,53 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		apiPullRequests = append(apiPullRequests, apiPullRequest)
 	}
 
+	if err := setPullRequestStatusCheckStates(ctx, prs, apiPullRequests, doer); err != nil {
+		return nil, err
+	}
 	return apiPullRequests, nil
+}
+
+func setPullRequestStatusCheckStates(ctx context.Context, prs issues_model.PullRequestList, converted []*api.PullRequest, doer *user_model.User) error {
+	targets, err := issues_model.ResolvePullRequestPolicyTargets(ctx, prs)
+	if err != nil {
+		return err
+	}
+	byRepo := make(map[int64][]*api.PullRequest)
+	for _, pr := range converted {
+		if pr.Head.Sha != "" {
+			repoID := targets[pr.ID].RepoID
+			byRepo[repoID] = append(byRepo[repoID], pr)
+		}
+	}
+	for repoID, group := range byRepo {
+		if repoID != group[0].Base.RepoID {
+			repo, err := repo_model.GetRepositoryByID(ctx, repoID)
+			if repo_model.IsErrRepoNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+			if err != nil {
+				return err
+			}
+			if !permission.CanRead(unit.TypeCode) || !permission.CanRead(unit.TypePullRequests) {
+				continue
+			}
+		}
+		headSHAs := container.FilterSlice(group, func(pr *api.PullRequest) (string, bool) {
+			return pr.Head.Sha, true
+		})
+		statusMap, err := git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, repoID, headSHAs)
+		if err != nil {
+			return err
+		}
+		for _, pr := range group {
+			pr.StatusCheckState = toStatusCheckState(statusMap[pr.Head.Sha])
+		}
+	}
+	return nil
 }
 
 func setAPIPullRequestAutoMerge(ctx context.Context, apiPullRequest *api.PullRequest, scheduledMerge *pull_model.AutoMerge, includeDetails bool) {

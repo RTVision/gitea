@@ -18,6 +18,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
@@ -130,6 +131,25 @@ func TestForkStackEntryStatus(t *testing.T) {
 	seedStatus(main, "ci", commitstatus.CommitStatusFailure)
 	seedStatus(main, "ci", commitstatus.CommitStatusSuccess)
 	seedStatus(fork, "ci", commitstatus.CommitStatusFailure)
+	info := &pullRequestViewInfo{
+		issue:        &issues_model.Issue{PullRequest: pr},
+		isStacked:    true,
+		MergeBoxData: &pullMergeBoxData{MergeFormProps: map[string]any{"canMergeNow": true}, IsMergeStateClean: true},
+	}
+	info.CompareInfo.HeadCommitID = head.ID.String()
+	info.prepareMergeBoxStatusCheckData(ctx, main, access_model.PermissionNoAccess())
+	assert.Empty(t, info.MergeBoxData.FaviconStatus())
+	info.prepareStackMergeBox(ctx)
+	assert.Nil(t, info.MergeBoxData.MergeFormProps)
+	assert.False(t, info.MergeBoxData.IsMergeStateClean)
+	assert.Empty(t, info.MergeBoxData.mergeBlockers)
+	permission, err := access_model.GetDoerRepoPermission(ctx, main, ctx.Doer)
+	require.NoError(t, err)
+	info.prepareMergeBoxStatusCheckData(ctx, main, permission)
+	assert.Equal(t, "success", info.MergeBoxData.FaviconStatus())
+	require.NotNil(t, info.MergeBoxData.StatusCheckData)
+	assert.Equal(t, main.Link()+"/actions/approve-all-checks?commit_id="+head.ID.String(), info.MergeBoxData.StatusCheckData.ApproveLink)
+
 	for i, review := range []*issues_model.Review{
 		{Type: issues_model.ReviewTypeApprove, Official: true},
 		{Type: issues_model.ReviewTypeApprove, Official: true, Stale: true},
