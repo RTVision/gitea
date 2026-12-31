@@ -201,12 +201,21 @@ func TestPullRequestStackPublicOnlyToken(t *testing.T) {
 		&issues_model.StackEntry{StackID: stack.ID, PullRequestID: 3, Position: 2, ParentPullRequestID: pr.ID},
 		&issues_model.StackBranchClaim{StackID: stack.ID, PullRequestID: pr.ID, BranchKey: issues_model.StackBranchKey(pr.HeadRepoID, pr.HeadBranch)},
 	))
+	trunk := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: stack.RepoID})
+	headSHA := git.MustIDFromString("985f0301dba5e7b34be866819cd15ad3d8f508ee")
+	require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+		Repo: trunk, Creator: ctx.Doer, SHA: headSHA,
+		CommitStatus: &git_model.CommitStatus{Context: "ci", State: commitstatus.CommitStatusFailure},
+	}))
 	for _, ownerID := range []int64{13, 12} {
 		_, err := db.GetEngine(ctx).ID(ownerID).Cols("visibility").Update(&user_model.User{Visibility: structs.VisibleTypeLimited})
 		require.NoError(t, err)
 		converted := ToAPIPullRequest(ctx, pr, ctx.Doer)
 		require.NotNil(t, converted)
 		assert.Nil(t, converted.Stack, "hidden member and trunk repositories must not appear through another PR")
+		if ownerID == trunk.OwnerID {
+			assert.Nil(t, converted.StatusCheckState)
+		}
 		payload := ToPayloadPullRequest(ctx, pr, ctx.Doer)
 		require.NotNil(t, payload)
 		assert.Nil(t, payload.Stack, "webhook conversion retains the doer stack visibility checks")
@@ -218,6 +227,11 @@ func TestPullRequestStackPublicOnlyToken(t *testing.T) {
 	ctx.Doer.ExtDoerData = nil
 	converted := ToAPIPullRequest(ctx, pr, ctx.Doer)
 	require.NotNil(t, converted.Stack)
+	assert.Equal(t, new(commitstatus.CommitStatusFailure), converted.StatusCheckState)
+	list, err := ToAPIPullRequests(ctx, pr.BaseRepo, ctx.Repo.Permission, issues_model.PullRequestList{pr}, ctx.Doer)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, converted.StatusCheckState, list[0].StatusCheckState)
 }
 
 func TestToChangedBinaryFile(t *testing.T) {
