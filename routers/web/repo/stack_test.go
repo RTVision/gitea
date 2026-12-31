@@ -131,10 +131,18 @@ func TestForkStackEntryStatus(t *testing.T) {
 	seedStatus(main, "ci", commitstatus.CommitStatusFailure)
 	seedStatus(main, "ci", commitstatus.CommitStatusSuccess)
 	seedStatus(fork, "ci", commitstatus.CommitStatusFailure)
-	info := &pullRequestViewInfo{MergeBoxData: &pullMergeBoxData{}}
+	info := &pullRequestViewInfo{
+		issue:        &issues_model.Issue{PullRequest: pr},
+		isStacked:    true,
+		MergeBoxData: &pullMergeBoxData{MergeFormProps: map[string]any{"canMergeNow": true}, IsMergeStateClean: true},
+	}
 	info.CompareInfo.HeadCommitID = head.ID.String()
 	info.prepareMergeBoxStatusCheckData(ctx, main, access_model.PermissionNoAccess())
 	assert.Empty(t, info.MergeBoxData.FaviconStatus())
+	info.prepareStackMergeBox(ctx)
+	assert.Nil(t, info.MergeBoxData.MergeFormProps)
+	assert.False(t, info.MergeBoxData.IsMergeStateClean)
+	assert.Empty(t, info.MergeBoxData.mergeBlockers)
 	permission, err := access_model.GetDoerRepoPermission(ctx, main, ctx.Doer)
 	require.NoError(t, err)
 	info.prepareMergeBoxStatusCheckData(ctx, main, permission)
